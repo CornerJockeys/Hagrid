@@ -25,7 +25,7 @@ export type ReportKind = DumpKind | "playoff-usage";
 
 const DIVISIONS: TeamDivision[] = ["FL", "AL", "CL", "ML"];
 
-function reportDivisions(division: TeamDivision | null): TeamDivision[] {
+export function reportDivisions(division: TeamDivision | null): TeamDivision[] {
   return division ? [division] : DIVISIONS;
 }
 const DIVISION_NAMES: Record<TeamDivision, string> = {
