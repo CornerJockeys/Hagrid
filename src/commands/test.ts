@@ -1,10 +1,10 @@
 import {getCachedGuildConfig} from "../config-cache";
 import {discordMessage, discordUpdateMessage, sendDiscordThreadMessage} from "../discord";
 import {dumpThreadId} from "../dumps/config";
-import {buildDumpMessages, type DumpKind} from "../dumps/format";
+import {buildReportMessages, type ReportKind} from "../dumps/format";
 import type {DiscordCommandOption, DiscordInteraction, Env} from "../types";
 
-const DUMP_KINDS = new Set<DumpKind>(["eligibility", "salary", "usage"]);
+const DUMP_KINDS = new Set<ReportKind>(["eligibility", "salary", "usage", "playoff-usage"]);
 
 function invokerId(interaction: DiscordInteraction): string | null {
   return interaction.member?.user?.id ?? interaction.user?.id ?? null;
@@ -32,7 +32,8 @@ function dumpKindComponents(userId: string): unknown[] {
         {label: "Eligibility", value: "eligibility"},
         {label: "Salary", value: "salary"},
         {label: "Usage", value: "usage"},
-        {label: "All three", value: "all"},
+        {label: "Playoff Usage", value: "playoff-usage"},
+        {label: "All four", value: "all"},
       ],
     }],
   }];
@@ -58,7 +59,7 @@ function matchWeekComponents(userId: string, kind: string): unknown[] {
 async function runDump(
   interaction: DiscordInteraction,
   env: Env,
-  kind: DumpKind | "all",
+  kind: ReportKind | "all",
   matchWeek: number,
 ): Promise<Response> {
   if (!interaction.guild_id || !interaction.channel_id) {
@@ -68,14 +69,14 @@ async function runDump(
   const config = await getCachedGuildConfig(env, interaction.guild_id);
   if (!config) return discordMessage("No franchise is configured for this Discord server.");
 
-  const kinds: DumpKind[] = kind === "all"
-    ? ["eligibility", "salary", "usage"]
+  const kinds: ReportKind[] = kind === "all"
+    ? ["eligibility", "salary", "usage", "playoff-usage"]
     : [kind];
 
-  const completed: DumpKind[] = [];
+  const completed: ReportKind[] = [];
   for (const dumpKind of kinds) {
     try {
-      const messages = await buildDumpMessages(env, config.franchise_name, dumpKind, matchWeek);
+      const messages = await buildReportMessages(env, config.franchise_name, dumpKind, matchWeek);
       const threadId = dumpThreadId(dumpKind);
       for (let index = 0; index < messages.length; index += 1) {
         const prefix = index === 0 ? "**[TEST DUMP]**\n" : "**[TEST DUMP — continued]**\n";
@@ -99,7 +100,7 @@ async function runDump(
   }
 
   return discordUpdateMessage(
-    `✅ Test ${kind === "all" ? "eligibility, salary, and usage dumps" : kind + " dump"} posted to the configured S20 dump thread${kind === "all" ? "s" : ""} for Match Week ${matchWeek}. This simulates the actual weekly Discord output without changing scheduled state.`,
+    `✅ Test ${kind === "all" ? "eligibility, salary, usage, and playoff-usage reports" : kind + " report"} posted to the configured S20 report thread${kind === "all" ? "s" : ""} for Match Week ${matchWeek}. This simulates the actual weekly Discord output without changing scheduled state.`,
     [],
   );
 }
@@ -141,7 +142,7 @@ export async function handleTestComponent(
 
   if (parts[1] === "dump-kind") {
     const kind = selectedValue(interaction);
-    if (!kind || (kind !== "all" && !DUMP_KINDS.has(kind as DumpKind))) {
+    if (!kind || (kind !== "all" && !DUMP_KINDS.has(kind as ReportKind))) {
       return discordUpdateMessage("Choose a valid dump type.", dumpKindComponents(userId));
     }
     return discordUpdateMessage(
@@ -151,11 +152,11 @@ export async function handleTestComponent(
   }
 
   if (parts[1] === "dump-week") {
-    const kind = parts[3] as DumpKind | "all";
+    const kind = parts[3] as ReportKind | "all";
     const rawWeek = selectedValue(interaction);
     const matchWeek = rawWeek ? Number(rawWeek) : NaN;
     if (
-      (kind !== "all" && !DUMP_KINDS.has(kind as DumpKind)) ||
+      (kind !== "all" && !DUMP_KINDS.has(kind as ReportKind)) ||
       !Number.isInteger(matchWeek) ||
       matchWeek < 1 ||
       matchWeek > 10
