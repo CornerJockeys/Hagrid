@@ -128,16 +128,26 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
         left.name.localeCompare(right.name),
       );
 
-    const eligibleCount = roster.filter(player => {
-      const rule = eligibilityRules.find(value =>
-        value.leagueCode.trim().toLocaleUpperCase("en-US") === division,
-      ) ?? null;
-      if (!rule) return isEligibleForWeek(player.eligibleThrough, eligibilityWeekStart);
+    const eligibilityRule = eligibilityRules.find(value =>
+      value.leagueCode.trim().toLocaleUpperCase("en-US") === division,
+    ) ?? null;
+    const eligibilityPlayers = roster.map(player => {
       const events = eligibilityEvents.filter(event => event.playerId === player.sprocketPlayerId);
-      const decay = buildEligibilityDecay(events, rule.requirement, eligibilityToday);
-      return decay.find(point => point.isToday)?.eligible ??
+      const decay = eligibilityRule
+        ? buildEligibilityDecay(events, eligibilityRule.requirement, eligibilityToday)
+        : [];
+      const eligible = decay.find(point => point.isToday)?.eligible ??
         isEligibleForWeek(player.eligibleThrough, eligibilityWeekStart);
-    }).length;
+      return {
+        sprocket_player_id: player.sprocketPlayerId,
+        name: player.name,
+        slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
+        points: player.currentScrimPoints,
+        requirement: eligibilityRule?.requirement ?? null,
+        eligible,
+      };
+    });
+    const eligibleCount = eligibilityPlayers.filter(player => player.eligible).length;
 
     const policy = divisionPolicy(division);
     const salaries = roster.map(player => player.salary);
@@ -194,6 +204,7 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       eligibility: {
         eligible: eligibleCount,
         attention: Math.max(0, roster.length - eligibleCount),
+        players: eligibilityPlayers,
       },
       salary: {
         team_salary: salaryNumber(teamSalary),
@@ -214,19 +225,39 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       },
       playoff_participation: {
         requirement: 15,
-        eligible: roster.filter(player => participationById.get(player.sprocketPlayerId)?.eligible).length,
+        doubles_eligible: roster.filter(player => participationById.get(player.sprocketPlayerId)?.doubles.eligible).length,
+        standard_eligible: roster.filter(player => participationById.get(player.sprocketPlayerId)?.standard.eligible).length,
         roster: roster.length,
         players: roster.map(player => {
           const participation = participationById.get(player.sprocketPlayerId);
+          const emptyMode = {
+            recordedGames: 0,
+            ncpExcludedGames: 0,
+            countedGames: 0,
+            requirement: 15,
+            remaining: 15,
+            eligible: false,
+          };
+          const doubles = participation?.doubles ?? emptyMode;
+          const standard = participation?.standard ?? emptyMode;
           return {
             sprocket_player_id: player.sprocketPlayerId,
             name: player.name,
             slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
-            recorded_games: participation?.recordedGames ?? 0,
-            ncp_excluded_games: participation?.ncpExcludedGames ?? 0,
-            counted_games: participation?.countedGames ?? 0,
-            remaining: participation?.remaining ?? 15,
-            eligible: participation?.eligible ?? false,
+            doubles: {
+              recorded_games: doubles.recordedGames,
+              ncp_excluded_games: doubles.ncpExcludedGames,
+              counted_games: doubles.countedGames,
+              remaining: doubles.remaining,
+              eligible: doubles.eligible,
+            },
+            standard: {
+              recorded_games: standard.recordedGames,
+              ncp_excluded_games: standard.ncpExcludedGames,
+              counted_games: standard.countedGames,
+              remaining: standard.remaining,
+              eligible: standard.eligible,
+            },
           };
         }),
       },
