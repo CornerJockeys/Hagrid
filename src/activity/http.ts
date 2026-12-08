@@ -8,7 +8,7 @@ import {
 import {getActivityScouting, getActivityScoutingPlayer} from "./scouting";
 import {getActivityEligibility} from "./eligibility";
 import {getTeamEligibility} from "./team-eligibility";
-import {getTeamAvailability} from "./team-availability";
+import {getTeamAvailability, removeTeamPlayerAvailability} from "./team-availability";
 import {importTeamAvailability} from "./team-availability-import";
 import {getTeamOverview} from "./team-overview";
 import {getActivityStats, getActivityStatsPlayer} from "./stats";
@@ -63,6 +63,12 @@ export async function handleActivityApi(request: Request, env: Env): Promise<Res
   if (url.pathname === "/api/activity/availability/team/import") {
     return request.method === "POST"
       ? importTeamAvailability(request, env)
+      : methodNotAllowed();
+  }
+
+  if (url.pathname === "/api/activity/availability/team/player") {
+    return request.method === "DELETE"
+      ? removeTeamPlayerAvailability(request, env)
       : methodNotAllowed();
   }
 
