@@ -144,3 +144,48 @@ test("availability week rolls over at Monday midnight Eastern", () => {
   assert.equal(currentEasternWeekStart(new Date("2026-10-12T03:59:00Z")), "2026-10-05");
   assert.equal(currentEasternWeekStart(new Date("2026-10-12T04:01:00Z")), "2026-10-12");
 });
+
+
+test("captain-entered availability can cover unlinked players and latest update wins", () => {
+  const roster = [
+    {sprocketPlayerId:"1",discordUserId:"101",name:"Alpha",division:"CL",salary:12,slot:"PLAYERA",staffPosition:null},
+    {sprocketPlayerId:"2",discordUserId:null,name:"Bravo",division:"CL",salary:10,slot:"PLAYERB",staffPosition:null},
+  ];
+  const submissions = [
+    {
+      discordUserId:"101",
+      sprocketPlayerId:null,
+      source:"player",
+      enteredByDiscordId:"101",
+      updatedAt:"2026-12-07T10:00:00Z",
+      slots:[{day:3,minute:1020,state:1}],
+    },
+    {
+      discordUserId:null,
+      sprocketPlayerId:"1",
+      source:"staff",
+      enteredByDiscordId:"999",
+      updatedAt:"2026-12-07T11:00:00Z",
+      slots:[{day:3,minute:1080,state:1}],
+    },
+    {
+      discordUserId:null,
+      sprocketPlayerId:"2",
+      source:"staff",
+      enteredByDiscordId:"999",
+      updatedAt:"2026-12-07T11:00:00Z",
+      slots:[{day:3,minute:1080,state:1}],
+    },
+  ];
+
+  const summary = aggregateTeamAvailability(roster, submissions, 720, 1440, 30, "CL");
+  const alpha = summary.players.find(player => player.name === "Alpha");
+  const bravo = summary.players.find(player => player.name === "Bravo");
+
+  assert.equal(alpha?.submissionSource, "staff");
+  assert.deepEqual(alpha?.slots, [{day:3,minute:1080,state:1}]);
+  assert.equal(bravo?.submitted, true);
+  assert.equal(bravo?.linked, false);
+  assert.equal(bravo?.submissionSource, "staff");
+  assert.deepEqual(summary.missing, []);
+});
