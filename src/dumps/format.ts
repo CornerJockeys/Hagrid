@@ -7,6 +7,7 @@ import {
 } from "../league/cache";
 import {flFiveSlotUsageActive, remainingUsage, slotLabel, teamDivision, usagePolicyForDivision, type TeamDivision} from "../league/view";
 import {assessPlayoffUsage} from "../playoffs/usage";
+import {reportDivisions, type ReportDivision} from "./report-scope";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {s20NewWeekDate} from "../schedule/s20";
 import {
@@ -45,9 +46,15 @@ function shortDate(value: string): string {
   return new Intl.DateTimeFormat("en-US", {month:"short", day:"numeric", timeZone:"UTC"}).format(date);
 }
 
-function title(franchise: string, matchWeek: number, kind: DumpKind): string {
+function title(
+  franchise: string,
+  matchWeek: number,
+  kind: DumpKind,
+  division: ReportDivision | null,
+): string {
   const label = kind === "eligibility" ? "Eligibility" : kind === "salary" ? "Salary" : "Usage";
-  return `**${franchise} — Match Week ${matchWeek} ${label} Dump**`;
+  const scope = division ? ` · ${division}` : "";
+  return `**${franchise}${scope} — Match Week ${matchWeek} ${label} Report**`;
 }
 
 function competitive(player: {slot: string | null; skillGroup: string | null}): boolean {
@@ -101,9 +108,11 @@ export async function buildDumpMessages(
   franchise: string,
   kind: DumpKind,
   matchWeek: number,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   const {snapshot, players} = await dumpPlayers(env, franchise);
-  const lines = [title(franchise, matchWeek, kind), ""];
+  const divisions = reportDivisions(division);
+  const lines = [title(franchise, matchWeek, kind, division), ""];
 
   if (kind === "eligibility") {
     const weekStart = s20NewWeekDate(matchWeek);
@@ -115,7 +124,7 @@ export async function buildDumpMessages(
     ]);
     const throughDate = easternCalendarDate();
 
-    for (const division of DIVISIONS) {
+    for (const division of divisions) {
       const roster = players.filter(player => teamDivision(player.skillGroup) === division);
       if (roster.length === 0) continue;
       const rule = rules.find(value =>
@@ -142,7 +151,7 @@ export async function buildDumpMessages(
       lines.push("");
     }
   } else if (kind === "salary") {
-    for (const division of DIVISIONS) {
+    for (const division of divisions) {
       const roster = players.filter(player => teamDivision(player.skillGroup) === division);
       if (roster.length === 0) continue;
       lines.push(`**${DIVISION_NAMES[division]}**`);
@@ -160,7 +169,7 @@ export async function buildDumpMessages(
     }
   } else {
     const usages = await dumpUsages(env, franchise, snapshot);
-    for (const division of DIVISIONS) {
+    for (const division of divisions) {
       const roster = players.filter(player => teamDivision(player.skillGroup) === division);
       const bySlot = new Map(roster.map(player => [roleKey(player.slot), player]));
       const rows = usages
@@ -201,23 +210,25 @@ export async function buildPlayoffUsageMessages(
   env: Env,
   franchise: string,
   matchWeek: number,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   const {snapshot, players} = await dumpPlayers(env, franchise);
   const usages = await dumpUsages(env, franchise, snapshot);
+  const divisions = reportDivisions(division);
   const remainingWeeks = Array.from(
     {length: Math.max(0, 11 - matchWeek)},
     (_, index) => matchWeek + index,
   );
 
   const lines = [
-    `**${franchise} — Match Week ${matchWeek} Playoff Usage Report**`,
+    `**${franchise}${division ? ` · ${division}` : ""} — Match Week ${matchWeek} Playoff Usage Report**`,
     "",
-    "A team must retain enough slot usage to field valid lineups through Match Week 10.",
+    "A team must retain enough slot usage to field valid lineups through Match Week 10. Official Sprocket role_usages includes processed NCP usage.",
     `Remaining schedule: ${remainingWeeks.length > 0 ? `MW ${remainingWeeks.join(", ")}` : "complete"}.`,
     "",
   ];
 
-  for (const division of DIVISIONS) {
+  for (const division of divisions) {
     const roster = players.filter(player => teamDivision(player.skillGroup) === division);
     if (roster.length === 0) continue;
     const rows = usages.filter(usage => teamDivision(usage.league) === division);
@@ -260,8 +271,9 @@ export async function buildReportMessages(
   franchise: string,
   kind: ReportKind,
   matchWeek: number,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   return kind === "playoff-usage"
-    ? buildPlayoffUsageMessages(env, franchise, matchWeek)
-    : buildDumpMessages(env, franchise, kind, matchWeek);
+    ? buildPlayoffUsageMessages(env, franchise, matchWeek, division)
+    : buildDumpMessages(env, franchise, kind, matchWeek, division);
 }

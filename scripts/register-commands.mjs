@@ -201,16 +201,30 @@ const commands = [
         type: 1,
         name,
         description: `Post the ${name === "playoff-usage" ? "playoff usage" : name} report.`,
-        options: [{
-          type: 4,
-          name: "match_week",
-          description: "Season 20 Match Week number.",
-          required: true,
-          choices: Array.from({length: 10}, (_, index) => ({
-            name: `Match Week ${index + 1}`,
-            value: index + 1,
-          })),
-        }],
+        options: [
+          {
+            type: 4,
+            name: "match_week",
+            description: "Season 20 Match Week number.",
+            required: true,
+            choices: Array.from({length: 10}, (_, index) => ({
+              name: `Match Week ${index + 1}`,
+              value: index + 1,
+            })),
+          },
+          {
+            type: 3,
+            name: "division",
+            description: "Optional division-only report; posts in the channel where the command is run.",
+            required: false,
+            choices: [
+              {name: "Foundation League (FL)", value: "FL"},
+              {name: "Academy League (AL)", value: "AL"},
+              {name: "Champion League (CL)", value: "CL"},
+              {name: "Master League (ML)", value: "ML"},
+            ],
+          },
+        ],
       })),
     ],
   },

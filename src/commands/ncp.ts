@@ -284,7 +284,7 @@ function processedNcpReview(
 
   lines.push(
     "",
-    "**Slot usage:** no local change; Sprocket role_usages remains authoritative.",
+    "**Regular usage:** processed NCPs count in Sprocket role_usages; Hagrid does not add a second local usage adjustment.",
     "**Playoff games:** these exact rounds are excluded from each player who appears in that Sprocket round.",
   );
   if (dummy) lines.push("", "_Dummy only — nothing is saved or posted._");
@@ -518,7 +518,7 @@ function reviewedSummary(
     approved
       ? "These exact published rounds will be excluded from player playoff-game counts."
       : "No playoff-game exclusions were applied.",
-    "**Slot usage is not changed locally.** Sprocket role_usages remains authoritative.",
+    "**Regular usage already counts this NCP through Sprocket role_usages; Hagrid does not add it again locally.**",
     `Requested by: <@${record.created_by_discord_id}>`,
     `${approved ? "Approved" : "Rejected"} by: <@${reviewerId}>`,
   ].join("\n");
@@ -906,7 +906,7 @@ export async function handleNcpComponent(
           `NCP rounds: **${roundIds.join(", ")}**`,
           "",
           "If approved, those exact Sprocket rounds will be excluded from playoff-game counts for the players who appear in them.",
-          "**Slot usage is not changed locally.**",
+          "**Regular usage already counts this NCP through Sprocket role_usages; Hagrid does not add it again locally.**",
           `Requested by: <@${actorId}>`,
         ].join("\n"),
         approvalComponents(requestId),
