@@ -338,7 +338,7 @@ export function mountTeamAvailabilityPanel(
   const openAvailabilityImport = (): void => {
     detailRoot.innerHTML = detailModal(
       "Add player availability",
-      `<p class="muted-copy">Paste or type player blocks in Eastern Time. Put a player name on its own line, then use entries such as <strong>Thu 5-9</strong>, <strong>Friday open</strong>, <strong>Sat/Sun 9-12</strong>, or <strong>Wed-Sat 1-12</strong>. Ambiguous lines will be rejected instead of guessed.</p>
+      `<p class="muted-copy">Paste or type player blocks in Eastern Time. Put a player name on its own line, then use entries such as <strong>Thu 5-9</strong>, <strong>Friday open</strong>, <strong>Sat/Sun 9-12</strong>, or <strong>Wed-Sat 1-12</strong>. <strong>Open means 5 PM-12 AM.</strong> Ambiguous lines will be rejected instead of guessed.</p>
        <textarea id="team-import-text" class="manual-copy-textarea" placeholder="Vogil&#10;Thu 5-9&#10;Friday open&#10;Sat/Sun open&#10;&#10;Micro&#10;Thu 9-12&#10;Friday free"></textarea>
        <div class="team-import-actions">
          <button id="team-import-preview-button" class="secondary-button" type="button">Preview</button>
