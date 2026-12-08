@@ -8,6 +8,8 @@ export const STAFF_ROLE_IDS = {
   RL_CAPTAIN: "727696641502478338",
 } as const;
 
+export const REPORT_ROLE_ID = "1269295691990044745";
+
 export const DIVISION_ROLE_IDS: Record<TeamDivision, string> = {
   FL: "1074149871466053722",
   AL: "468184958222204940",
@@ -40,6 +42,10 @@ export function hasAgmPlusRoleIds(roleIds: readonly string[]): boolean {
     roles.has(STAFF_ROLE_IDS.AGM);
 }
 
+export function hasReportAccessRoleIds(roleIds: readonly string[]): boolean {
+  return hasAgmPlusRoleIds(roleIds) || roleIdSet(roleIds).has(REPORT_ROLE_ID);
+}
+
 export function hasCaptainRoleIds(roleIds: readonly string[]): boolean {
   return roleIdSet(roleIds).has(STAFF_ROLE_IDS.RL_CAPTAIN);
 }
@@ -70,6 +76,10 @@ export function hasGmFmRole(interaction: DiscordInteraction): boolean {
 
 export function hasAgmPlusRole(interaction: DiscordInteraction): boolean {
   return hasAgmPlusRoleIds(interaction.member?.roles ?? []);
+}
+
+export function hasReportAccessRole(interaction: DiscordInteraction): boolean {
+  return hasReportAccessRoleIds(interaction.member?.roles ?? []);
 }
 
 export function hasCaptainRole(interaction: DiscordInteraction): boolean {
