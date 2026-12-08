@@ -4,6 +4,7 @@ import {captainDivisions, hasAgmPlusRole, hasCaptainPlusRole, hasCaptainRole} fr
 import type {DiscordInteraction, Env} from "../types";
 import {slotLabel, teamDivision, type TeamDivision} from "../league/view";
 import type {FranchisePlayer} from "../sprocket/players";
+import {getScheduleMatches, getSeason20PlayerMatchGames, type PlayerMatchGame, type ScheduleMatch} from "../sprocket/match-stats";
 import {getCurrentCompetitiveFranchiseRoster} from "../activity/roster";
 import {CURRENT_MLE_SEASON} from "../season-policy";
 
@@ -40,17 +41,8 @@ function parseFaultCode(value: string | undefined): NcpFault | null {
   return null;
 }
 
-function playoffEffect(gameCount: number | null, fault: NcpFault | "unknown"): string {
-  if (fault === "at_fault") {
-    return "Playoff game credit: **0 — this franchise was at fault.**";
-  }
-  if (fault === "not_at_fault" && (gameCount === 1 || gameCount === 5)) {
-    return `Playoff game credit: **+${gameCount} game${gameCount === 1 ? "" : "s"} for each selected player.**`;
-  }
-  if (fault === "not_at_fault") {
-    return "Playoff game credit: **0 until the NCP game count is known.**";
-  }
-  return "Playoff game credit: **0 — fault context is unknown.**";
+function playoffEffect(_gameCount: number | null, _fault: NcpFault | "unknown"): string {
+  return "Playoff games: **NCP games do not count toward the 15-game requirement.**";
 }
 
 function availableDivisions(interaction: DiscordInteraction): TeamDivision[] {
@@ -87,6 +79,9 @@ interface NcpRecordRow {
   status: "pending" | "approved" | "rejected";
   reviewed_by_discord_id: string | null;
   reviewed_at: string | null;
+  match_id: string | null;
+  match_label: string | null;
+  round_ids_json: string;
 }
 
 function parseStoredSlots(record: NcpRecordRow): string[] {
