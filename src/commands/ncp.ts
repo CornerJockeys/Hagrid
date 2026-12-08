@@ -25,26 +25,6 @@ function selectedValues(interaction: DiscordInteraction): string[] {
     .filter((value): value is string => typeof value === "string" && value.length > 0);
 }
 
-function requiredPlayers(mode: string): 2 | 3 {
-  return mode === "3s" ? 3 : 2;
-}
-
-type NcpFault = "at_fault" | "not_at_fault";
-
-function faultCode(value: NcpFault): "a" | "n" {
-  return value === "at_fault" ? "a" : "n";
-}
-
-function parseFaultCode(value: string | undefined): NcpFault | null {
-  if (value === "a") return "at_fault";
-  if (value === "n") return "not_at_fault";
-  return null;
-}
-
-function playoffEffect(_gameCount: number | null, _fault: NcpFault | "unknown"): string {
-  return "Playoff games: **NCP games do not count toward the 15-game requirement.**";
-}
-
 function availableDivisions(interaction: DiscordInteraction): TeamDivision[] {
   if (hasAgmPlusRole(interaction)) return DIVISIONS;
   if (hasCaptainRole(interaction)) return captainDivisions(interaction);
@@ -348,150 +328,6 @@ function processedNcpReview(
   return lines.join("\n");
 }
 
-function faultComponents(
-  userId: string,
-  kind: "dummy" | "submit",
-  division: TeamDivision,
-  mode: "2s" | "3s",
-): unknown[] {
-  return [{
-    type: 1,
-    components: [{
-      type: 3,
-      custom_id: `ncp:fault:${userId}:${kind}:${division}:${mode}`,
-      placeholder: "Was our franchise at fault?",
-      min_values: 1,
-      max_values: 1,
-      options: [
-        {label: "Our franchise was at fault", value: "a", description: "NCP games cannot count toward playoff eligibility"},
-        {label: "Opponent was at fault", value: "n", description: "NCP games may count toward playoff eligibility"},
-      ],
-    }],
-  }];
-}
-
-function scopeComponents(
-  userId: string,
-  kind: "dummy" | "submit",
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  fault: NcpFault,
-): unknown[] {
-  return [{
-    type: 1,
-    components: [{
-      type: 3,
-      custom_id: `ncp:scope:${userId}:${kind}:${division}:${mode}:${faultCode(fault)}`,
-      placeholder: "How much of the series was NCP'd?",
-      min_values: 1,
-      max_values: 1,
-      options: [
-        {label: "One game", value: "1", description: "A single-game NCP"},
-        {label: "Full series", value: "5", description: "A five-game series NCP"},
-      ],
-    }],
-  }];
-}
-
-function playerComponents(
-  userId: string,
-  kind: "dummy" | "submit",
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  fault: NcpFault,
-  gameCount: 1 | 5,
-  players: FranchisePlayer[],
-): unknown[] {
-  const count = requiredPlayers(mode);
-  return [{
-    type: 1,
-    components: [{
-      type: 3,
-      custom_id: `ncp:players:${userId}:${kind}:${division}:${mode}:${faultCode(fault)}:${gameCount}`,
-      placeholder: `Choose ${count} players`,
-      min_values: count,
-      max_values: count,
-      options: players.slice(0, 25).map(player => ({
-        label: `${slotLabel(player.slot)} · ${player.name}`.slice(0, 100),
-        value: player.sprocketPlayerId,
-        description: `${division} roster slot ${slotLabel(player.slot)}`.slice(0, 100),
-      })),
-    }],
-  }];
-}
-
-function confirmationComponents(
-  userId: string,
-  kind: "dummy" | "submit",
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  fault: NcpFault,
-  gameCount: 1 | 5,
-  playerIds: string[],
-): unknown[] {
-  const encoded = playerIds.join(",");
-  return [{
-    type: 1,
-    components: [
-      {type: 2, style: 3, label: kind === "dummy" ? "Finish Demo" : "Confirm NCP", custom_id: `ncp:confirm:${userId}:${kind}:${division}:${mode}:${faultCode(fault)}:${gameCount}:${encoded}`},
-      {type: 2, style: 4, label: "Cancel", custom_id: `ncp:cancel:${userId}`},
-    ],
-  }];
-}
-
-function rosterForDivision(players: FranchisePlayer[], division: TeamDivision): FranchisePlayer[] {
-  return players
-    .filter(player => teamDivision(player.skillGroup) === division)
-    .sort((a, b) =>
-      slotLabel(a.slot).localeCompare(slotLabel(b.slot), "en-US", {numeric: true}) ||
-      a.name.localeCompare(b.name),
-    );
-}
-
-function resolveSelectedPlayers(
-  roster: FranchisePlayer[],
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  ids: string[],
-): FranchisePlayer[] | null {
-  const unique = [...new Set(ids)];
-  if (unique.length !== requiredPlayers(mode)) return null;
-  const allowed = rosterForDivision(roster, division);
-  const selected = unique
-    .map(id => allowed.find(player => player.sprocketPlayerId === id) ?? null)
-    .filter((player): player is FranchisePlayer => player !== null);
-  return selected.length === unique.length ? selected : null;
-}
-
-function playerReview(
-  franchise: string,
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  fault: NcpFault,
-  gameCount: 1 | 5,
-  players: FranchisePlayer[],
-  dummy: boolean,
-): string {
-  const scopeLabel = gameCount === 1 ? "1 game" : "full 5-game series";
-  const lines = [
-    `**${dummy ? "[DUMMY] " : ""}NCP Review — ${franchise} · ${division} · ${mode}**`,
-    "",
-    `NCP scope: **${scopeLabel}**`,
-    `Fault: **${fault === "at_fault" ? "our franchise" : "opponent"}**`,
-    "",
-    dummy ? "**Players selected (demo)**" : "**Players selected**",
-    ...players.map(player => `Slot ${slotLabel(player.slot)} — **${player.name}**`),
-    "",
-    "**Slot usage**",
-    "No local slot-usage change. Sprocket role_usages is authoritative.",
-    "",
-    "**Player playoff participation**",
-    playoffEffect(gameCount, fault),
-  ];
-  if (dummy) lines.push("", "_Dummy only — no NCP is saved or posted._");
-  return lines.join("\n");
-}
-
 function ncpRemovalSelectComponents(
   userId: string,
   records: NcpRecordRow[],
@@ -501,7 +337,7 @@ function ncpRemovalSelectComponents(
     components: [{
       type: 3,
       custom_id: `ncp:remove:select:${userId}`,
-      placeholder: "Choose an approved NCP to remove",
+      placeholder: "Choose processed NCP rounds to void",
       min_values: 1,
       max_values: 1,
       options: records.slice(0, 25).map(record => {
@@ -524,7 +360,7 @@ function ncpRemovalConfirmComponents(userId: string, requestId: string): unknown
       {
         type: 2,
         style: 4,
-        label: "Void NCP Credit",
+        label: "Void NCP Rounds",
         custom_id: `ncp:remove:confirm:${userId}:${requestId}`,
       },
       {
@@ -538,27 +374,26 @@ function ncpRemovalConfirmComponents(userId: string, requestId: string): unknown
 }
 
 function ncpRemovalReview(record: NcpRecordRow): string {
-  const players = parseStoredPlayers(record);
-  const slots = parseStoredSlots(record);
+  const rounds = parsedRoundIds(record);
   return [
-    `**Remove approved NCP — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
+    `**Remove processed NCP — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
-    `Scope: **${record.ncp_game_count === 1 ? "1 game" : record.ncp_game_count === 5 ? "full 5-game series" : "unknown historical scope"}**`,
-    `Stored slots: **${slots.length > 0 ? slots.join(", ") : "unknown"}**`,
-    ...(players.length > 0 ? ["", "**Players**", ...players.map(player => `• Slot ${player.slot} — ${player.name}`)] : []),
+    `Match: **${record.match_label ?? record.match_id ?? "historical / unknown"}**`,
+    `NCP rounds: **${rounds.length > 0 ? rounds.join(", ") : "historical / unknown"}**`,
     "",
-    "Removing this record will stop Hagrid from applying its local NCP playoff-game exclusion to the listed players.",
-    "**The original NCP record and approval history will be retained for audit purposes.**",
+    "Removing this record will stop Hagrid from excluding those rounds from player playoff-game counts.",
+    "**The original approval record remains stored for audit purposes.**",
   ].join("\n");
 }
 
 function ncpVoidedAuditSummary(record: NcpRecordRow, actorId: string): string {
-  const slots = parseStoredSlots(record);
+  const rounds = parsedRoundIds(record);
   return [
-    `**NCP Participation Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
+    `**Processed NCP Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
-    `Voided Hagrid's processed NCP round record for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
-    "The approved NCP record was retained for audit history and no longer contributes playoff-game exclusion.",
+    `Match: **${record.match_label ?? record.match_id ?? "historical / unknown"}**`,
+    `Voided NCP rounds: **${rounds.length > 0 ? rounds.join(", ") : "historical / unknown"}**`,
+    "Those rounds no longer affect Hagrid's playoff-game exclusions.",
     `Corrected by: <@${actorId}>`,
   ].join("\n");
 }
@@ -695,30 +530,14 @@ function approvalComponents(requestId: string): unknown[] {
   }];
 }
 
-function pendingSummary(
-  franchise: string,
-  division: TeamDivision,
-  mode: "2s" | "3s",
-  fault: NcpFault,
-  gameCount: 1 | 5,
-  players: FranchisePlayer[],
-  actorId: string,
-): string {
-  return [
-    `**NCP Pending AGM+ Approval — ${franchise} · ${division} · ${mode}**`,
-    "",
-    `NCP scope: **${gameCount === 1 ? "1 game" : "full 5-game series"}**`,
-    `Fault: **${fault === "at_fault" ? "our franchise" : "opponent"}**`,
-    "",
-    "**Players / slots selected**",
-    ...players.map(player => `• Slot ${slotLabel(player.slot)} — ${player.name}`),
-    "",
-    "If approved: **No local slot usage is added.** Sprocket role_usages remains the usage source of truth.",
-    playoffEffect(gameCount, fault),
-    `Requested by: <@${actorId}>`,
-    "",
-    "**AGM+ review required:** approve or reject this request below.",
-  ].join("\n");
+function parsedRoundIds(record: NcpRecordRow): string[] {
+  try {
+    const value = JSON.parse(record.round_ids_json) as unknown;
+    if (!Array.isArray(value)) return [];
+    return value.filter((roundId): roundId is string => typeof roundId === "string" && roundId.trim().length > 0);
+  } catch {
+    return [];
+  }
 }
 
 function reviewedSummary(
@@ -726,23 +545,18 @@ function reviewedSummary(
   status: "approved" | "rejected",
   reviewerId: string,
 ): string {
-  const players = parseStoredPlayers(record);
   const approved = status === "approved";
+  const rounds = parsedRoundIds(record);
   return [
-    `**NCP ${approved ? "Approved" : "Rejected"} — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
+    `**Processed NCP ${approved ? "Approved" : "Rejected"} — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
-    `NCP scope: **${record.ncp_game_count === 1 ? "1 game" : record.ncp_game_count === 5 ? "full 5-game series" : "unknown (historical record)"}**`,
-    `Fault: **${record.franchise_fault === "at_fault" ? "our franchise" : record.franchise_fault === "not_at_fault" ? "opponent" : "unknown"}**`,
-    "",
-    "**Players / slots requested**",
-    ...(players.length > 0
-      ? players.map(player => `• Slot ${player.slot} — ${player.name}`)
-      : ["• Stored player detail could not be read."]),
+    `Match: **${record.match_label ?? record.match_id ?? "historical / unknown"}**`,
+    `NCP rounds: **${rounds.length > 0 ? rounds.join(", ") : "historical / unknown"}**`,
     "",
     approved
-      ? "Slot usage: **No local adjustment — Sprocket role_usages is authoritative.**"
-      : "Slot usage: **No change.**",
-    playoffEffect(record.ncp_game_count, record.franchise_fault),
+      ? "These exact published rounds will be excluded from player playoff-game counts."
+      : "No playoff-game exclusions were applied.",
+    "**Slot usage is not changed locally.** Sprocket role_usages remains authoritative.",
     `Requested by: <@${record.created_by_discord_id}>`,
     `${approved ? "Approved" : "Rejected"} by: <@${reviewerId}>`,
   ].join("\n");
@@ -844,7 +658,7 @@ export async function handleNcpRemoveCommand(
   }
 
   return discordMessage(
-    "**Remove processed NCP rounds**\nChoose the processed NCP round record that should no longer contribute playoff-game exclusion. The original record will be retained as voided.",
+    "**Remove processed NCP rounds**\nChoose the approved round record that should no longer be excluded from playoff-game counts. The original record will remain in audit history.",
     true,
     ncpRemovalSelectComponents(userId, records),
   );
