@@ -29,6 +29,7 @@ interface TeamPlayer {
   updatedAt: string | null;
   submissionSource: "player" | "staff" | null;
   enteredByDiscordId: string | null;
+  eligibleForWeek: boolean;
   slots: AvailabilitySlot[];
   joined_date: string | null;
   seasons_played: number | null;
@@ -203,6 +204,7 @@ export function mountTeamAvailabilityPanel(
   let followsCurrentWeek = true;
   let resolution: Resolution = 60;
   let selectedDivision: TeamDivisionFilter = "all";
+  let excludeIneligibleFromCopy = false;
   let data: TeamAvailabilityResponse | null = null;
   let loadVersion = 0;
 
@@ -231,6 +233,10 @@ export function mountTeamAvailabilityPanel(
         <button id="copy-3-plus-times" class="secondary-button" type="button">Copy 3+ times</button>
         <button id="copy-2-plus-players" class="secondary-button" type="button">Copy 2+ players</button>
         <button id="copy-3-plus-players" class="secondary-button" type="button">Copy 3+ players</button>
+        <label class="copy-filter-toggle">
+          <input id="copy-exclude-ineligible" type="checkbox">
+          <span>Exclude ineligible players</span>
+        </label>
       </div>
       <button id="team-refresh" class="secondary-button">Refresh</button>
     </div>
@@ -253,9 +259,10 @@ export function mountTeamAvailabilityPanel(
   const roster = panel.querySelector<HTMLElement>("#team-roster");
   const detailRoot = panel.querySelector<HTMLElement>("#team-detail-root");
   const copyControls = panel.querySelector<HTMLElement>("#team-copy-controls");
+  const excludeIneligibleCheckbox = panel.querySelector<HTMLInputElement>("#copy-exclude-ineligible");
   const importButton = panel.querySelector<HTMLButtonElement>("#team-import-availability");
   const scroller = panel.querySelector<HTMLElement>("#team-availability-scroll");
-  if (!resolutionSelect || !label || !summary || !missing || !grid || !roster || !detailRoot || !copyControls || !importButton || !scroller) return;
+  if (!resolutionSelect || !label || !summary || !missing || !grid || !roster || !detailRoot || !copyControls || !excludeIneligibleCheckbox || !importButton || !scroller) return;
 
   enableMobileHorizontalScroll(
     scroller,
@@ -317,6 +324,42 @@ export function mountTeamAvailabilityPanel(
     bindClose();
   };
 
+  const removePlayerAvailability = async (player: TeamPlayer): Promise<void> => {
+    try {
+      setStatus(`Removing ${player.name}'s availability…`);
+      await api("/api/activity/availability/team/player", {
+        method: "DELETE",
+        headers: {"content-type": "application/json"},
+        body: JSON.stringify({
+          week_start: weekStart,
+          sprocket_player_id: player.sprocketPlayerId,
+        }),
+      });
+      closeDetail();
+      await load();
+      setStatus(`Removed ${player.name}'s availability for ${formatWeek(weekStart)}.`, "success");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
+
+  const openRemovePlayerAvailability = (player: TeamPlayer): void => {
+    detailRoot.innerHTML = detailModal(
+      "Remove availability",
+      `<p class="muted-copy">Remove all saved availability for <strong>${escapeHtml(player.name)}</strong> for <strong>${escapeHtml(formatWeek(weekStart))}</strong>? This clears both player-submitted and Captain-entered availability for this week.</p>
+       <div class="team-import-actions">
+         <button id="team-remove-player-cancel" class="secondary-button" type="button">Cancel</button>
+         <button id="team-remove-player-confirm" class="danger-button" type="button">Remove availability</button>
+       </div>`,
+    );
+    document.body.classList.add("modal-open");
+    bindClose();
+    detailRoot.querySelector<HTMLButtonElement>("#team-remove-player-cancel")
+      ?.addEventListener("click", closeDetail);
+    detailRoot.querySelector<HTMLButtonElement>("#team-remove-player-confirm")
+      ?.addEventListener("click", () => void removePlayerAvailability(player));
+  };
+
   const openPlayerDetail = (player: TeamPlayer): void => {
     const days = dayNames.map((day, index) => `
       <div class="player-day-row"><strong>${day}</strong><span>${escapeHtml(player.submitted ? compressRanges(player, index) : "No submission")}</span></div>`).join("");
@@ -325,14 +368,20 @@ export function mountTeamAvailabilityPanel(
       : player.submissionSource === "staff"
         ? `Captain+ entry ${formatTimestamp(player.updatedAt)}${player.linked ? "" : " · Discord unlinked"}`
         : `Player submission ${formatTimestamp(player.updatedAt)}`;
+    const eligibility = player.eligibleForWeek ? "Eligible this week" : "Ineligible this week";
+    const remove = data?.can_manage_availability && player.submitted
+      ? `<div class="player-detail-actions"><button id="team-remove-player-availability" class="danger-button" type="button">Remove availability</button></div>`
+      : "";
     detailRoot.innerHTML = detailModal(
       player.name,
       `<div class="player-detail-meta">
-        <span>${escapeHtml(player.division ?? "No division")}</span><span>${escapeHtml(player.slot ?? "No slot")}</span><span>${escapeHtml(status)}</span>
-      </div><div class="player-week-detail">${days}</div>`,
+        <span>${escapeHtml(player.division ?? "No division")}</span><span>${escapeHtml(player.slot ?? "No slot")}</span><span>${escapeHtml(status)}</span><span>${escapeHtml(eligibility)}</span>
+      </div><div class="player-week-detail">${days}</div>${remove}`,
     );
     document.body.classList.add("modal-open");
     bindClose();
+    detailRoot.querySelector<HTMLButtonElement>("#team-remove-player-availability")
+      ?.addEventListener("click", () => openRemovePlayerAvailability(player));
   };
 
   const openAvailabilityImport = (): void => {
@@ -467,9 +516,13 @@ export function mountTeamAvailabilityPanel(
       return;
     }
 
+    const copyPlayers = excludeIneligibleFromCopy
+      ? data.players.filter(player => player.eligibleForWeek)
+      : data.players;
+
     const copied = mode === "times"
       ? availabilityTimesCopyText(
-        data.players,
+        copyPlayers,
         selectedDivision,
         threshold,
         data.window.start_minute,
@@ -477,7 +530,7 @@ export function mountTeamAvailabilityPanel(
         resolution,
       )
       : availabilityCopyText(
-        data.players,
+        copyPlayers,
         selectedDivision,
         threshold,
         data.window.start_minute,
@@ -487,7 +540,7 @@ export function mountTeamAvailabilityPanel(
 
     if (copied.lines.length === 0) {
       setStatus(
-        `No ${resolution === 60 ? "hourly" : "30-minute"} times have ${threshold}+ available players.`,
+        `No ${resolution === 60 ? "hourly" : "30-minute"} times have ${threshold}+ available ${excludeIneligibleFromCopy ? "eligible " : ""}players.`,
         "normal",
       );
       return;
@@ -577,7 +630,7 @@ export function mountTeamAvailabilityPanel(
       : `<div class="prospect-meta"><span>Roster submissions</span><span>${submitted}/${data.players.length} submitted</span></div>
         <div class="prospect-table-scroll team-roster-scroll"><table class="prospect-table team-roster-table"><thead><tr><th>Player</th><th>Division</th><th>Slot</th><th>Status</th><th>Updated</th></tr></thead><tbody>
         ${data.players.map(player => `<tr class="prospect-row team-player-row" tabindex="0" data-player-id="${escapeHtml(player.sprocketPlayerId)}">
-          <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong></td><td>${escapeHtml(player.division ?? "—")}</td><td>${escapeHtml(player.slot ?? "—")}</td>
+          <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong><small>${player.eligibleForWeek ? "Eligible" : "Ineligible"}</small></td><td>${escapeHtml(player.division ?? "—")}</td><td>${escapeHtml(player.slot ?? "—")}</td>
           <td>${player.submitted
             ? player.submissionSource === "staff"
               ? '<span class="status-pill status-fa">Captain entry</span>'
@@ -640,6 +693,15 @@ export function mountTeamAvailabilityPanel(
   panel.querySelector("#copy-3-plus-times")?.addEventListener("click", () => void copyAvailability(3, "times"));
   panel.querySelector("#copy-2-plus-players")?.addEventListener("click", () => void copyAvailability(2, "players"));
   panel.querySelector("#copy-3-plus-players")?.addEventListener("click", () => void copyAvailability(3, "players"));
+  excludeIneligibleCheckbox.addEventListener("change", () => {
+    excludeIneligibleFromCopy = excludeIneligibleCheckbox.checked;
+    setStatus(
+      excludeIneligibleFromCopy
+        ? "Copy output will exclude players who are ineligible for the selected week."
+        : "Copy output will include all submitted roster players.",
+      "normal",
+    );
+  });
   for (const button of divisionButtons) {
     button.addEventListener("click", () => {
       const value = button.dataset.teamDivision;
