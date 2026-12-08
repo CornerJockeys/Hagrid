@@ -136,13 +136,14 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       const decay = eligibilityRule
         ? buildEligibilityDecay(events, eligibilityRule.requirement, eligibilityToday)
         : [];
-      const eligible = decay.find(point => point.isToday)?.eligible ??
+      const todayPoint = decay.find(point => point.isToday) ?? null;
+      const eligible = todayPoint?.eligible ??
         isEligibleForWeek(player.eligibleThrough, eligibilityWeekStart);
       return {
         sprocket_player_id: player.sprocketPlayerId,
         name: player.name,
         slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
-        points: player.currentScrimPoints,
+        points: todayPoint?.points ?? player.currentScrimPoints,
         requirement: eligibilityRule?.requirement ?? null,
         eligible,
       };
