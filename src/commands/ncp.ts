@@ -547,7 +547,7 @@ function ncpRemovalReview(record: NcpRecordRow): string {
     `Stored slots: **${slots.length > 0 ? slots.join(", ") : "unknown"}**`,
     ...(players.length > 0 ? ["", "**Players**", ...players.map(player => `• Slot ${player.slot} — ${player.name}`)] : []),
     "",
-    "Removing this record will stop Hagrid from applying its local NCP playoff-game credit to the listed players.",
+    "Removing this record will stop Hagrid from applying its local NCP playoff-game exclusion to the listed players.",
     "**The original NCP record and approval history will be retained for audit purposes.**",
   ].join("\n");
 }
@@ -557,8 +557,8 @@ function ncpVoidedAuditSummary(record: NcpRecordRow, actorId: string): string {
   return [
     `**NCP Participation Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
-    `Voided Hagrid's NCP participation record for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
-    "The approved NCP record was retained for audit history and no longer contributes playoff-game credit.",
+    `Voided Hagrid's processed NCP round record for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
+    "The approved NCP record was retained for audit history and no longer contributes playoff-game exclusion.",
     `Corrected by: <@${actorId}>`,
   ].join("\n");
 }
@@ -571,7 +571,7 @@ async function activeApprovedNcps(
   const result = await env.DB.prepare(
     `SELECT interaction_id, guild_id, franchise_name, season_number, division, mode, ncp_game_count, franchise_fault,
             players_json, slots_json, created_by_discord_id, created_at, status,
-            reviewed_by_discord_id, reviewed_at
+            reviewed_by_discord_id, reviewed_at, match_id, match_label, round_ids_json
      FROM ncp_records
      WHERE guild_id = ?
        AND LOWER(franchise_name) = LOWER(?)
@@ -593,7 +593,7 @@ async function activeApprovedNcp(
   return env.DB.prepare(
     `SELECT interaction_id, guild_id, franchise_name, season_number, division, mode, ncp_game_count, franchise_fault,
             players_json, slots_json, created_by_discord_id, created_at, status,
-            reviewed_by_discord_id, reviewed_at
+            reviewed_by_discord_id, reviewed_at, match_id, match_label, round_ids_json
      FROM ncp_records
      WHERE interaction_id = ?
        AND guild_id = ?
@@ -617,7 +617,7 @@ async function handleNcpRemoveComponent(
     return discordMessage("Only the AGM+ staff member who started this correction can continue it.");
   }
   if (!hasAgmPlusRole(interaction)) {
-    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP participation record.");
+    return discordMessage("Only AGM, GM, or FM staff can remove an approved processed NCP round record.");
   }
 
   if (action === "cancel") {
@@ -632,7 +632,7 @@ async function handleNcpRemoveComponent(
     if (!requestId) return discordMessage("Choose an approved NCP to remove.");
     const record = await activeApprovedNcp(env, interaction.guild_id, config.franchise_name, requestId);
     if (!record) {
-      return discordUpdateMessage("That approved NCP participation record is no longer active.", []);
+      return discordUpdateMessage("That approved processed NCP round record is no longer active.", []);
     }
     return discordUpdateMessage(
       ncpRemovalReview(record),
@@ -657,7 +657,7 @@ async function handleNcpRemoveComponent(
          AND voided_at IS NULL`,
     ).bind(actorId, requestId, interaction.guild_id).run();
     if (!update.success) {
-      return discordUpdateMessage("Hagrid could not void that NCP participation record.", []);
+      return discordUpdateMessage("Hagrid could not void that processed NCP round record.", []);
     }
 
     try {
@@ -667,7 +667,7 @@ async function handleNcpRemoveComponent(
     }
 
     return discordUpdateMessage(
-      `✅ Voided the approved **${record.division} ${record.mode}** NCP participation record. The original record is retained as voided for audit history.`,
+      `✅ Voided the approved **${record.division} ${record.mode}** processed NCP round record. The original record is retained as voided for audit history.`,
       [],
     );
   }
@@ -772,7 +772,7 @@ async function handleNcpReview(
   const record = await env.DB.prepare(
     `SELECT interaction_id, guild_id, franchise_name, season_number, division, mode, ncp_game_count, franchise_fault,
             players_json, slots_json, created_by_discord_id, created_at, status,
-            reviewed_by_discord_id, reviewed_at
+            reviewed_by_discord_id, reviewed_at, match_id, match_label, round_ids_json
      FROM ncp_records
      WHERE interaction_id = ? AND guild_id = ?`,
   ).bind(requestId, interaction.guild_id).first<NcpRecordRow>();
@@ -805,7 +805,7 @@ async function handleNcpReview(
   const reviewed = await env.DB.prepare(
     `SELECT interaction_id, guild_id, franchise_name, season_number, division, mode, ncp_game_count, franchise_fault,
             players_json, slots_json, created_by_discord_id, created_at, status,
-            reviewed_by_discord_id, reviewed_at
+            reviewed_by_discord_id, reviewed_at, match_id, match_label, round_ids_json
      FROM ncp_records
      WHERE interaction_id = ? AND guild_id = ?`,
   ).bind(requestId, interaction.guild_id).first<NcpRecordRow>();
@@ -833,18 +833,18 @@ export async function handleNcpRemoveCommand(
   const userId = invokerId(interaction);
   if (!userId) return discordMessage("Hagrid could not identify your Discord account.");
   if (!hasAgmPlusRole(interaction)) {
-    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP participation record.");
+    return discordMessage("Only AGM, GM, or FM staff can remove an approved processed NCP round record.");
   }
 
   const config = await getCachedGuildConfig(env, interaction.guild_id);
   if (!config) return discordMessage("No franchise is configured for this Discord server.");
   const records = await activeApprovedNcps(env, interaction.guild_id, config.franchise_name);
   if (records.length === 0) {
-    return discordMessage("There are no active approved NCP participation records to remove.");
+    return discordMessage("There are no active approved processed NCP round records to remove.");
   }
 
   return discordMessage(
-    "**Remove NCP participation**\nChoose the NCP participation record that should no longer contribute playoff-game credit. The original record will be retained as voided.",
+    "**Remove processed NCP rounds**\nChoose the processed NCP round record that should no longer contribute playoff-game exclusion. The original record will be retained as voided.",
     true,
     ncpRemovalSelectComponents(userId, records),
   );
@@ -945,146 +945,145 @@ export async function handleNcpComponent(
       return discordMessage("That NCP selection is no longer valid.");
     }
 
-    return discordUpdateMessage(
-      `**${kind === "dummy" ? "NCP dummy / demo" : "Submit NCP"} — ${division} · ${mode}**\nWas our franchise at fault for the NCP?`,
-      faultComponents(userId, kind, division, mode),
-    );
-  }
-
-  if (parts[1] === "fault") {
-    const kind = parts[3] as "dummy" | "submit";
-    const division = parts[4] as TeamDivision;
-    const mode = parts[5] as "2s" | "3s";
-    const fault = parseFaultCode(selectedValue(interaction) ?? undefined);
-    if (
-      !["dummy", "submit"].includes(kind) ||
-      !DIVISIONS.includes(division) ||
-      !canUseDivision(interaction, division) ||
-      (mode !== "2s" && mode !== "3s") ||
-      !fault
-    ) {
-      return discordMessage("That NCP fault selection is no longer valid.");
-    }
-
-    return discordUpdateMessage(
-      `**${kind === "dummy" ? "NCP dummy / demo" : "Submit NCP"} — ${division} · ${mode}**\nChoose whether this was a one-game or full-series NCP.`,
-      scopeComponents(userId, kind, division, mode, fault),
-    );
-  }
-
-  if (parts[1] === "scope") {
-    const kind = parts[3] as "dummy" | "submit";
-    const division = parts[4] as TeamDivision;
-    const mode = parts[5] as "2s" | "3s";
-    const fault = parseFaultCode(parts[6]);
-    const selectedCount = selectedValue(interaction);
-    const gameCount = selectedCount === "1" ? 1 : selectedCount === "5" ? 5 : null;
-    if (
-      !["dummy", "submit"].includes(kind) ||
-      !DIVISIONS.includes(division) ||
-      !canUseDivision(interaction, division) ||
-      (mode !== "2s" && mode !== "3s") ||
-      !fault ||
-      gameCount === null
-    ) {
-      return discordMessage("That NCP scope selection is no longer valid.");
-    }
-
-    const roster = rosterForDivision(
-      await getCurrentCompetitiveFranchiseRoster(env, interaction.guild_id),
-      division,
-    );
-    const count = requiredPlayers(mode);
-    if (roster.length < count) {
+    const config = await getCachedGuildConfig(env, interaction.guild_id);
+    if (!config) return discordMessage("No franchise is configured for this Discord server.");
+    const [games, matches] = await Promise.all([
+      getSeason20PlayerMatchGames(env),
+      getScheduleMatches(env),
+    ]);
+    const options = ncpMatches(matches, games, config.franchise_name, division, mode);
+    if (options.length === 0) {
       return discordUpdateMessage(
-        `Hagrid found only ${roster.length} current ${division} roster player${roster.length === 1 ? "" : "s"}; ${count} are required for ${mode}.`,
+        `Hagrid could not find a published Season 20 ${division} ${mode} match with player-stat rounds for ${config.franchise_name}.`,
         [],
       );
     }
 
     return discordUpdateMessage(
-      `**${kind === "dummy" ? "NCP dummy / demo" : "Submit NCP"} — ${division} · ${mode}**\nChoose the ${count} players/slots being charged for this NCP.`,
-      playerComponents(userId, kind, division, mode, fault, gameCount, roster),
+      `**${kind === "dummy" ? "NCP dummy / demo" : "Record processed NCP"} — ${division} · ${mode}**\nChoose the published Sprocket match that League Ops processed as NCP.`,
+      matchComponents(userId, kind, division, mode, config.franchise_name, options),
     );
   }
 
-  if (parts[1] === "players") {
+  if (parts[1] === "match") {
     const kind = parts[3] as "dummy" | "submit";
     const division = parts[4] as TeamDivision;
     const mode = parts[5] as "2s" | "3s";
-    const fault = parseFaultCode(parts[6]);
-    const gameCount = parts[7] === "1" ? 1 : parts[7] === "5" ? 5 : null;
+    const matchId = selectedValue(interaction);
     if (
       !["dummy", "submit"].includes(kind) ||
       !DIVISIONS.includes(division) ||
       !canUseDivision(interaction, division) ||
       (mode !== "2s" && mode !== "3s") ||
-      !fault ||
-      gameCount === null
+      !matchId
     ) {
-      return discordMessage("That NCP selection is no longer valid.");
+      return discordMessage("That NCP match selection is no longer valid.");
     }
 
     const config = await getCachedGuildConfig(env, interaction.guild_id);
     if (!config) return discordMessage("No franchise is configured for this Discord server.");
-    const roster = await getCurrentCompetitiveFranchiseRoster(env, interaction.guild_id);
-    const selected = resolveSelectedPlayers(roster, division, mode, selectedValues(interaction));
-    if (!selected) {
-      return discordMessage(`Choose exactly ${requiredPlayers(mode)} current ${division} roster players.`);
+    const [games, matches] = await Promise.all([
+      getSeason20PlayerMatchGames(env),
+      getScheduleMatches(env),
+    ]);
+    const match = ncpMatches(matches, games, config.franchise_name, division, mode)
+      .find(value => value.matchId === matchId);
+    if (!match) return discordMessage("That published match is no longer available for this NCP flow.");
+
+    const roundIds = roundIdsForMatch(games, config.franchise_name, division, mode, matchId);
+    if (roundIds.length === 0) {
+      return discordUpdateMessage("Hagrid found the match but no published player-stat rounds to identify.", []);
     }
 
     return discordUpdateMessage(
-      playerReview(config.franchise_name, division, mode, fault, gameCount, selected, kind === "dummy"),
-      confirmationComponents(
-        userId,
-        kind,
-        division,
-        mode,
-        fault,
-        gameCount,
-        selected.map(player => player.sprocketPlayerId),
-      ),
+      `**${kind === "dummy" ? "NCP dummy / demo" : "Record processed NCP"} — ${division} · ${mode}**\n${matchLabel(match, config.franchise_name)}\nChoose every game/round that League Ops processed as NCP.`,
+      roundComponents(userId, kind, division, mode, matchId, roundIds),
     );
   }
 
-  if (parts[1] === "confirm") {
+  if (parts[1] === "rounds") {
     const kind = parts[3] as "dummy" | "submit";
     const division = parts[4] as TeamDivision;
     const mode = parts[5] as "2s" | "3s";
-    const fault = parseFaultCode(parts[6]);
-    const gameCount = parts[7] === "1" ? 1 : parts[7] === "5" ? 5 : null;
-    const ids = (parts[8] ?? "").split(",").filter(Boolean);
+    const matchId = parts[6];
+    const selectedRoundIds = selectedValues(interaction);
     if (
       !["dummy", "submit"].includes(kind) ||
       !DIVISIONS.includes(division) ||
       !canUseDivision(interaction, division) ||
       (mode !== "2s" && mode !== "3s") ||
-      !fault ||
-      gameCount === null
+      !matchId ||
+      selectedRoundIds.length === 0
+    ) {
+      return discordMessage("That NCP round selection is no longer valid.");
+    }
+
+    const config = await getCachedGuildConfig(env, interaction.guild_id);
+    if (!config) return discordMessage("No franchise is configured for this Discord server.");
+    const [games, matches, roster] = await Promise.all([
+      getSeason20PlayerMatchGames(env),
+      getScheduleMatches(env),
+      getCurrentCompetitiveFranchiseRoster(env, interaction.guild_id),
+    ]);
+    const match = ncpMatches(matches, games, config.franchise_name, division, mode)
+      .find(value => value.matchId === matchId);
+    if (!match) return discordMessage("That published match is no longer available for this NCP flow.");
+    const allowedRounds = new Set(roundIdsForMatch(games, config.franchise_name, division, mode, matchId));
+    const roundIds = [...new Set(selectedRoundIds)].filter(value => allowedRounds.has(value));
+    if (roundIds.length !== [...new Set(selectedRoundIds)].length) {
+      return discordMessage("One or more selected rounds are no longer present in the published player stats.");
+    }
+
+    return discordUpdateMessage(
+      processedNcpReview(config.franchise_name, division, mode, match, roundIds, games, roster, kind === "dummy"),
+      processedConfirmationComponents(userId, kind, division, mode, matchId, roundIds),
+    );
+  }
+
+  if (parts[1] === "confirm-rounds") {
+    const kind = parts[3] as "dummy" | "submit";
+    const division = parts[4] as TeamDivision;
+    const mode = parts[5] as "2s" | "3s";
+    const matchId = parts[6];
+    const roundIds = (parts[7] ?? "").split(",").filter(Boolean);
+    if (
+      !["dummy", "submit"].includes(kind) ||
+      !DIVISIONS.includes(division) ||
+      !canUseDivision(interaction, division) ||
+      (mode !== "2s" && mode !== "3s") ||
+      !matchId ||
+      roundIds.length === 0
     ) {
       return discordMessage("That NCP confirmation is no longer valid.");
     }
 
     const config = await getCachedGuildConfig(env, interaction.guild_id);
     if (!config) return discordMessage("No franchise is configured for this Discord server.");
-    const roster = await getCurrentCompetitiveFranchiseRoster(env, interaction.guild_id);
-    const selected = resolveSelectedPlayers(roster, division, mode, ids);
-    if (!selected) {
-      return discordUpdateMessage("The selected roster changed before confirmation. Start the NCP flow again.", []);
-    }
-    const configuredFranchise = config.franchise_name.trim().toLocaleLowerCase("en-US");
-    if (selected.some(player => player.franchise.trim().toLocaleLowerCase("en-US") !== configuredFranchise)) {
-      return discordUpdateMessage("NCPs can only include players from this server's configured franchise.", []);
+    const [games, matches, roster] = await Promise.all([
+      getSeason20PlayerMatchGames(env),
+      getScheduleMatches(env),
+      getCurrentCompetitiveFranchiseRoster(env, interaction.guild_id),
+    ]);
+    const match = ncpMatches(matches, games, config.franchise_name, division, mode)
+      .find(value => value.matchId === matchId);
+    if (!match) return discordUpdateMessage("That published match changed before confirmation. Start the NCP flow again.", []);
+    const allowedRounds = new Set(roundIdsForMatch(games, config.franchise_name, division, mode, matchId));
+    if (roundIds.some(value => !allowedRounds.has(value))) {
+      return discordUpdateMessage("The published rounds changed before confirmation. Start the NCP flow again.", []);
     }
 
+    const review = processedNcpReview(config.franchise_name, division, mode, match, roundIds, games, roster, kind === "dummy");
     if (kind === "dummy") {
-      return discordUpdateMessage(
-        playerReview(config.franchise_name, division, mode, fault, gameCount, selected, true) +
-          "\n\n✅ Demo completed. Nothing was saved or posted.",
-        [],
-      );
+      return discordUpdateMessage(review + "\n\n✅ Demo completed. Nothing was saved or posted.", []);
     }
 
+    const affectedPlayers = new Map<string, FranchisePlayer>();
+    for (const roundId of roundIds) {
+      for (const player of roundPlayers(games, roster, config.franchise_name, matchId, roundId)) {
+        affectedPlayers.set(player.sprocketPlayerId, player);
+      }
+    }
+    const selected = [...affectedPlayers.values()];
     const requestId = interaction.id ?? crypto.randomUUID();
     const playersJson = JSON.stringify(selected.map(player => ({
       sprocketPlayerId: player.sprocketPlayerId,
@@ -1094,11 +1093,13 @@ export async function handleNcpComponent(
       slot: slotLabel(player.slot),
     })));
     const slotsJson = JSON.stringify(selected.map(player => slotLabel(player.slot)));
+    const gameCount = roundIds.length === 1 ? 1 : roundIds.length === 5 ? 5 : null;
     const write = await env.DB.prepare(
       `INSERT OR IGNORE INTO ncp_records (
          interaction_id, guild_id, franchise_name, season_number, division, mode,
-         ncp_game_count, franchise_fault, players_json, slots_json, created_by_discord_id, status
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+         match_id, match_label, round_ids_json, ncp_game_count, franchise_fault,
+         players_json, slots_json, created_by_discord_id, status
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown', ?, ?, ?, 'pending')`,
     ).bind(
       requestId,
       interaction.guild_id,
@@ -1106,38 +1107,48 @@ export async function handleNcpComponent(
       CURRENT_MLE_SEASON,
       division,
       mode,
+      matchId,
+      matchLabel(match, config.franchise_name),
+      JSON.stringify(roundIds),
       gameCount,
-      fault,
       playersJson,
       slotsJson,
       actorId,
     ).run();
     if (!write.success) {
-      return discordUpdateMessage("Hagrid could not save that NCP request. Nothing was posted.", []);
+      return discordUpdateMessage("Hagrid could not save that processed NCP record. Nothing was posted.", []);
     }
 
     try {
       await sendDiscordThreadMessage(
         env,
         NCP_THREAD_ID,
-        pendingSummary(config.franchise_name, division, mode, fault, gameCount, selected, actorId),
+        [
+          `**Processed NCP Pending AGM+ Approval — ${config.franchise_name} · ${division} · ${mode}**`,
+          "",
+          `Match: **${matchLabel(match, config.franchise_name)}**`,
+          `NCP rounds: **${roundIds.join(", ")}**`,
+          "",
+          "If approved, those exact Sprocket rounds will be excluded from playoff-game counts for the players who appear in them.",
+          "**Slot usage is not changed locally.**",
+          `Requested by: <@${actorId}>`,
+        ].join("\n"),
         approvalComponents(requestId),
       );
     } catch (error) {
       await env.DB.prepare(
         "DELETE FROM ncp_records WHERE interaction_id = ? AND guild_id = ? AND status = 'pending'",
       ).bind(requestId, interaction.guild_id).run();
-
       const detail = error instanceof Error ? error.message : String(error);
-      console.error("Pending NCP could not be posted for AGM+ review.", error);
+      console.error("Processed NCP could not be posted for AGM+ review.", error);
       return discordUpdateMessage(
-        `Hagrid could not post that NCP for AGM+ approval, so the pending request was cancelled.\n\nError: \`${detail.slice(0, 900)}\``,
+        `Hagrid could not post that processed NCP for AGM+ approval, so the pending record was cancelled.\n\nError: \`${detail.slice(0, 900)}\``,
         [],
       );
     }
 
     return discordUpdateMessage(
-      `✅ NCP participation submitted for **${config.franchise_name} ${division} ${mode}**. It will not alter slot usage; AGM+ approval in <#${NCP_THREAD_ID}> controls playoff-game credit.`,
+      `✅ Processed NCP rounds submitted for **${config.franchise_name} ${division} ${mode}**. AGM+ approval in <#${NCP_THREAD_ID}> will activate those round exclusions for playoff-game counts.`,
       [],
     );
   }
