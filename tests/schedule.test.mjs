@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {S20_SCHEDULE_WEEKS, s20MatchWeekForNewWeekDate} from "../src/schedule/s20.ts";
+import {S20_SCHEDULE_WEEKS, s20MatchWeekForNewWeekDate, s20NewWeekDate} from "../src/schedule/s20.ts";
 
 test("S20 static schedule snapshot has 10 complete scheduled match weeks", () => {
   assert.equal(S20_SCHEDULE_WEEKS.length, 10);
@@ -46,4 +46,12 @@ test("S20 New Week dates map to the correct match weeks and skip byes", () => {
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-04"), 8);
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-11"), 9);
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-18"), 10);
+});
+
+
+test("S20 Match Week numbers expose the Monday that begins that league week", () => {
+  assert.equal(s20NewWeekDate(1), "2026-10-26");
+  assert.equal(s20NewWeekDate(6), "2026-12-07");
+  assert.equal(s20NewWeekDate(10), "2027-01-18");
+  assert.equal(s20NewWeekDate(11), null);
 });
