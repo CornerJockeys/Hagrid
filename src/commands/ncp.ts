@@ -518,7 +518,7 @@ function reviewedSummary(
     approved
       ? "These exact published rounds will be excluded from player playoff-game counts."
       : "No playoff-game exclusions were applied.",
-    "**Regular usage already counts this NCP through Sprocket role_usages; Hagrid does not add it again locally.** Sprocket role_usages remains authoritative.",
+    "**Regular usage already counts this NCP through Sprocket role_usages; Hagrid does not add it again locally.**",
     `Requested by: <@${record.created_by_discord_id}>`,
     `${approved ? "Approved" : "Rejected"} by: <@${reviewerId}>`,
   ].join("\n");
