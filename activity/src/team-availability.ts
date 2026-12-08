@@ -385,6 +385,12 @@ export function mountTeamAvailabilityPanel(
       },
     );
 
+    textarea.addEventListener("input", () => {
+      lastPreview = null;
+      saveButton.disabled = true;
+      preview.innerHTML = "";
+    });
+
     previewButton.addEventListener("click", () => {
       void (async () => {
         try {
