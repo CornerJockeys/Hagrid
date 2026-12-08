@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {buildEligibilityDecay} from "../src/eligibility-decay.ts";
+import {buildEligibilityDecay, eligibilityReachedDuringWeek} from "../src/eligibility-decay.ts";
 
 test("eligibility points remain active through 30 days after the scrim", () => {
   const points = buildEligibilityDecay(
@@ -42,4 +42,25 @@ test("reaching the requirement midweek unlocks the rest of that week", () => {
   assert.equal(byDate.get("2026-09-29")?.eligible, true);
   assert.equal(byDate.get("2026-10-04")?.eligible, true);
   assert.equal(byDate.get("2026-10-05")?.eligible, true);
+});
+
+
+test("historical Match Week eligibility latches if threshold is reached any time Monday through Sunday", () => {
+  const events = [
+    {playerId:"1", createdDate:"2026-12-09", points:30},
+  ];
+  const result = eligibilityReachedDuringWeek(events, 30, "2026-12-07", "2026-12-13");
+  assert.deepEqual(result, {
+    eligible:true,
+    firstEligibleDate:"2026-12-09",
+    pointsAtFirstEligibility:30,
+  });
+});
+
+test("historical Match Week eligibility does not look beyond the requested week", () => {
+  const events = [
+    {playerId:"1", createdDate:"2026-12-14", points:30},
+  ];
+  const result = eligibilityReachedDuringWeek(events, 30, "2026-12-07", "2026-12-20");
+  assert.equal(result.eligible, false);
 });
