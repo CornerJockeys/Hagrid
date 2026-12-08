@@ -7,6 +7,7 @@ import {
 } from "../league/cache";
 import {flFiveSlotUsageActive, remainingUsage, slotLabel, teamDivision, usagePolicyForDivision, type TeamDivision} from "../league/view";
 import {assessPlayoffUsage} from "../playoffs/usage";
+import {reportDivisions, type ReportDivision} from "./report-scope";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {s20NewWeekDate} from "../schedule/s20";
 import {
@@ -24,10 +25,6 @@ export type DumpKind = "eligibility" | "salary" | "usage";
 export type ReportKind = DumpKind | "playoff-usage";
 
 const DIVISIONS: TeamDivision[] = ["FL", "AL", "CL", "ML"];
-
-export function reportDivisions(division: TeamDivision | null): TeamDivision[] {
-  return division ? [division] : DIVISIONS;
-}
 const DIVISION_NAMES: Record<TeamDivision, string> = {
   FL: "Foundation League",
   AL: "Academy League",
@@ -53,7 +50,7 @@ function title(
   franchise: string,
   matchWeek: number,
   kind: DumpKind,
-  division: TeamDivision | null,
+  division: ReportDivision | null,
 ): string {
   const label = kind === "eligibility" ? "Eligibility" : kind === "salary" ? "Salary" : "Usage";
   const scope = division ? ` · ${division}` : "";
@@ -111,7 +108,7 @@ export async function buildDumpMessages(
   franchise: string,
   kind: DumpKind,
   matchWeek: number,
-  division: TeamDivision | null = null,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   const {snapshot, players} = await dumpPlayers(env, franchise);
   const divisions = reportDivisions(division);
@@ -213,7 +210,7 @@ export async function buildPlayoffUsageMessages(
   env: Env,
   franchise: string,
   matchWeek: number,
-  division: TeamDivision | null = null,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   const {snapshot, players} = await dumpPlayers(env, franchise);
   const usages = await dumpUsages(env, franchise, snapshot);
@@ -274,7 +271,7 @@ export async function buildReportMessages(
   franchise: string,
   kind: ReportKind,
   matchWeek: number,
-  division: TeamDivision | null = null,
+  division: ReportDivision | null = null,
 ): Promise<string[]> {
   return kind === "playoff-usage"
     ? buildPlayoffUsageMessages(env, franchise, matchWeek, division)
