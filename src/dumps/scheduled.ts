@@ -5,7 +5,7 @@ import {s20MatchWeekForNewWeekDate} from "../schedule/s20";
 import type {Env, ScheduledEventLike} from "../types";
 import {easternDate, easternHour, easternMinute} from "../reminders/logic";
 import {dumpThreadId} from "./config";
-import {buildDumpMessages, type DumpKind} from "./format";
+import {buildDumpMessages, buildPlayoffUsageMessages, type DumpKind} from "./format";
 
 async function alreadyPosted(
   env: Env,
@@ -61,6 +61,13 @@ export async function runScheduledDumps(env: Env, event: ScheduledEventLike): Pr
           kind,
           matchWeek,
         );
+        if (kind === "usage") {
+          messages.push(...await buildPlayoffUsageMessages(
+            env,
+            guild.franchise_name,
+            matchWeek,
+          ));
+        }
         const threadId = dumpThreadId(kind);
         for (let index = 0; index < messages.length; index += 1) {
           if (await alreadyPosted(env, guild.guild_id, date, kind, index)) continue;
