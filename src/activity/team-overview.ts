@@ -7,6 +7,7 @@ import {
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
 import type {TeamDivision} from "../league/view";
+import {buildPlayoffParticipation, getApprovedNcpPlayoffCredits} from "../playoffs/participation";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {easternDate} from "../reminders/logic";
 import {
@@ -17,6 +18,7 @@ import {
   teamSalaryFromKnownPlayers,
 } from "../season-policy";
 import {getEligibilityEvents, getLeagueEligibilityRules} from "../sprocket/eligibility-data";
+import {getSeason20PlayerMatchGames} from "../sprocket/match-stats";
 import {getFranchiseRoleUsagesForSeason, type RoleUsage} from "../sprocket/role-usages";
 import type {Env} from "../types";
 import {activityVisibleDivisions, getActivityAccess} from "./access";
@@ -73,7 +75,7 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   const eligibilityWeekStart = currentLeagueWeekStart();
   const usageActive = today >= S20_USAGE_REPORT_START_DATE;
 
-  const [players, submissionResult, eligibilityRules, eligibilityEvents, usages] = await Promise.all([
+  const [players, submissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpCredits] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
     env.DB.prepare(
       `SELECT discord_user_id
@@ -94,6 +96,14 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
           return [];
         })
       : Promise.resolve([] as RoleUsage[]),
+    getSeason20PlayerMatchGames(env).catch(error => {
+      console.error("Team Overview playoff participation source unavailable.", error);
+      return [];
+    }),
+    getApprovedNcpPlayoffCredits(env.DB, config.franchise_name, CURRENT_MLE_SEASON).catch(error => {
+      console.error("Team Overview NCP playoff credits unavailable.", error);
+      return new Map<string, number>();
+    }),
   ]);
 
   const submittedIds = new Set(submissionResult.results.map(row => row.discord_user_id));
@@ -121,6 +131,21 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
     const salaries = roster.map(player => player.salary);
     const teamSalary = teamSalaryFromKnownPlayers(division, salaries);
     const capSpace = capSpaceFromKnownPlayers(division, salaries);
+    const countedSalaryIds = new Set(
+      roster
+        .filter(player => typeof player.salary === "number" && Number.isFinite(player.salary))
+        .sort((left, right) =>
+          (right.salary ?? Number.NEGATIVE_INFINITY) - (left.salary ?? Number.NEGATIVE_INFINITY) ||
+          (left.slot ?? "").localeCompare(right.slot ?? "", "en-US", {numeric: true}),
+        )
+        .slice(0, policy.teamSalaryPlayers)
+        .map(player => player.sprocketPlayerId),
+    );
+
+    const participationById = new Map(
+      buildPlayoffParticipation(roster, matchGames, config.franchise_name, ncpCredits)
+        .map(value => [value.sprocketPlayerId, value]),
+    );
 
     const divisionUsages = usages.filter(usage => {
       const code = divisionCode(usage.league);
@@ -152,6 +177,31 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
           policy.teamSalaryPlayers,
         ),
         salary_player_limit: policy.teamSalaryPlayers,
+        players: roster.map(player => ({
+          sprocket_player_id: player.sprocketPlayerId,
+          name: player.name,
+          slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
+          salary: player.salary,
+          counted: countedSalaryIds.has(player.sprocketPlayerId),
+        })),
+      },
+      playoff_participation: {
+        requirement: 15,
+        eligible: roster.filter(player => participationById.get(player.sprocketPlayerId)?.eligible).length,
+        roster: roster.length,
+        players: roster.map(player => {
+          const participation = participationById.get(player.sprocketPlayerId);
+          return {
+            sprocket_player_id: player.sprocketPlayerId,
+            name: player.name,
+            slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
+            official_games: participation?.officialGames ?? 0,
+            ncp_credit_games: participation?.ncpCreditGames ?? 0,
+            credited_games: participation?.creditedGames ?? 0,
+            remaining: participation?.remaining ?? 15,
+            eligible: participation?.eligible ?? false,
+          };
+        }),
       },
       slots: {
         filled: roster.length,
