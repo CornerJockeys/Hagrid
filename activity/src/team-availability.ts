@@ -27,16 +27,34 @@ interface TeamPlayer {
   submitted: boolean;
   linked: boolean;
   updatedAt: string | null;
+  submissionSource: "player" | "staff" | null;
+  enteredByDiscordId: string | null;
   slots: AvailabilitySlot[];
   joined_date: string | null;
   seasons_played: number | null;
   seasons: string[];
 }
 
+interface AvailabilityImportEntry {
+  sprocketPlayerId: string;
+  name: string;
+  slots: AvailabilitySlot[];
+  sourceLines: string[];
+}
+
+interface AvailabilityImportResponse {
+  ok: boolean;
+  committed: boolean;
+  week_start: string;
+  entries: AvailabilityImportEntry[];
+  errors: string[];
+}
+
 interface TeamAvailabilityResponse {
   week_start: string;
   division: string;
   can_copy_overlaps: boolean;
+  can_manage_availability: boolean;
   visible_divisions: Exclude<TeamDivisionFilter, "all">[];
   window: {
     start_minute: number;
@@ -137,8 +155,8 @@ function playerAvailableForDisplay(
   return {available: true, preferred};
 }
 
-function compressRanges(player: TeamPlayer, day: number): string {
-  const minutes = player.slots
+function compressSlotRanges(slots: AvailabilitySlot[], day: number): string {
+  const minutes = slots
     .filter(slot => slot.day === day)
     .map(slot => slot.minute)
     .sort((a, b) => a - b);
@@ -158,6 +176,10 @@ function compressRanges(player: TeamPlayer, day: number): string {
   }
   ranges.push({start, end: previous + 30});
   return ranges.map(range => `${formatTime(range.start)}–${formatTime(range.end)}`).join(", ");
+}
+
+function compressRanges(player: TeamPlayer, day: number): string {
+  return compressSlotRanges(player.slots, day);
 }
 
 function detailModal(title: string, body: string): string {
@@ -203,6 +225,7 @@ export function mountTeamAvailabilityPanel(
         </div>
       </div>
       <label>Time blocks<select id="team-resolution"><option value="60">1 hour</option><option value="30">30 minutes</option></select></label>
+      <button id="team-import-availability" class="secondary-button" type="button" hidden>Add player availability</button>
       <div id="team-copy-controls" class="team-copy-controls" hidden>
         <button id="copy-2-plus-times" class="secondary-button" type="button">Copy 2+ times</button>
         <button id="copy-3-plus-times" class="secondary-button" type="button">Copy 3+ times</button>
@@ -230,8 +253,9 @@ export function mountTeamAvailabilityPanel(
   const roster = panel.querySelector<HTMLElement>("#team-roster");
   const detailRoot = panel.querySelector<HTMLElement>("#team-detail-root");
   const copyControls = panel.querySelector<HTMLElement>("#team-copy-controls");
+  const importButton = panel.querySelector<HTMLButtonElement>("#team-import-availability");
   const scroller = panel.querySelector<HTMLElement>("#team-availability-scroll");
-  if (!resolutionSelect || !label || !summary || !missing || !grid || !roster || !detailRoot || !copyControls || !scroller) return;
+  if (!resolutionSelect || !label || !summary || !missing || !grid || !roster || !detailRoot || !copyControls || !importButton || !scroller) return;
 
   enableMobileHorizontalScroll(
     scroller,
@@ -296,7 +320,11 @@ export function mountTeamAvailabilityPanel(
   const openPlayerDetail = (player: TeamPlayer): void => {
     const days = dayNames.map((day, index) => `
       <div class="player-day-row"><strong>${day}</strong><span>${escapeHtml(player.submitted ? compressRanges(player, index) : "No submission")}</span></div>`).join("");
-    const status = !player.linked ? "Discord account not linked" : player.submitted ? `Submitted ${formatTimestamp(player.updatedAt)}` : "Missing submission";
+    const status = !player.submitted
+      ? (player.linked ? "Missing submission" : "Missing submission · Discord unlinked")
+      : player.submissionSource === "staff"
+        ? `Captain+ entry ${formatTimestamp(player.updatedAt)}${player.linked ? "" : " · Discord unlinked"}`
+        : `Player submission ${formatTimestamp(player.updatedAt)}`;
     detailRoot.innerHTML = detailModal(
       player.name,
       `<div class="player-detail-meta">
@@ -305,6 +333,86 @@ export function mountTeamAvailabilityPanel(
     );
     document.body.classList.add("modal-open");
     bindClose();
+  };
+
+  const openAvailabilityImport = (): void => {
+    detailRoot.innerHTML = detailModal(
+      "Add player availability",
+      `<p class="muted-copy">Paste or type player blocks in Eastern Time. Put a player name on its own line, then use entries such as <strong>Thu 5-9</strong>, <strong>Friday open</strong>, <strong>Sat/Sun 9-12</strong>, or <strong>Wed-Sat 1-12</strong>. Ambiguous lines will be rejected instead of guessed.</p>
+       <textarea id="team-import-text" class="manual-copy-textarea" placeholder="Vogil&#10;Thu 5-9&#10;Friday open&#10;Sat/Sun open&#10;&#10;Micro&#10;Thu 9-12&#10;Friday free"></textarea>
+       <div class="team-import-actions">
+         <button id="team-import-preview-button" class="secondary-button" type="button">Preview</button>
+         <button id="team-import-save-button" class="primary-button" type="button" disabled>Save parsed availability</button>
+       </div>
+       <div id="team-import-preview" class="team-import-preview"></div>`,
+    );
+    document.body.classList.add("modal-open");
+    bindClose();
+
+    const textarea = detailRoot.querySelector<HTMLTextAreaElement>("#team-import-text");
+    const previewButton = detailRoot.querySelector<HTMLButtonElement>("#team-import-preview-button");
+    const saveButton = detailRoot.querySelector<HTMLButtonElement>("#team-import-save-button");
+    const preview = detailRoot.querySelector<HTMLElement>("#team-import-preview");
+    if (!textarea || !previewButton || !saveButton || !preview) return;
+
+    let lastPreview: AvailabilityImportResponse | null = null;
+
+    const renderPreview = (result: AvailabilityImportResponse): void => {
+      const errors = result.errors.length > 0
+        ? `<div class="notice-card"><strong>Needs correction</strong><ul>${result.errors.map(value => `<li>${escapeHtml(value)}</li>`).join("")}</ul></div>`
+        : "";
+      const entries = result.entries.map(entry => {
+        const days = dayNames.map((day, index) => {
+          const value = compressSlotRanges(entry.slots, index);
+          return value === "Unavailable" ? "" : `<div class="player-day-row"><strong>${day}</strong><span>${escapeHtml(value)}</span></div>`;
+        }).join("");
+        return `<div class="usage-detail-player"><div class="usage-detail-player-heading"><strong>${escapeHtml(entry.name)}</strong><span>${entry.slots.length} half-hour blocks</span></div><div class="player-week-detail">${days}</div></div>`;
+      }).join("");
+      preview.innerHTML = `${errors}${entries || '<p class="muted-copy">No player availability parsed yet.</p>'}`;
+      saveButton.disabled = result.errors.length > 0 || result.entries.length === 0;
+    };
+
+    const requestImport = async (commit: boolean): Promise<AvailabilityImportResponse> => api<AvailabilityImportResponse>(
+      "/api/activity/availability/team/import",
+      {
+        method: "POST",
+        headers: {"content-type": "application/json"},
+        body: JSON.stringify({
+          week_start: weekStart,
+          text: textarea.value,
+          commit,
+        }),
+      },
+    );
+
+    previewButton.addEventListener("click", () => {
+      void (async () => {
+        try {
+          setStatus("Parsing player availability…");
+          lastPreview = await requestImport(false);
+          renderPreview(lastPreview);
+          setStatus(lastPreview.errors.length === 0 ? "Availability preview is ready." : "Review the lines Hagrid could not parse.", lastPreview.errors.length === 0 ? "success" : "error");
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error), "error");
+        }
+      })();
+    });
+
+    saveButton.addEventListener("click", () => {
+      void (async () => {
+        if (!lastPreview || lastPreview.errors.length > 0) return;
+        try {
+          setStatus("Saving captain-entered availability…");
+          const saved = await requestImport(true);
+          if (!saved.committed) throw new Error("Hagrid did not commit the availability import.");
+          closeDetail();
+          await load();
+          setStatus(`Saved availability for ${saved.entries.length} player${saved.entries.length === 1 ? "" : "s"}.`, "success");
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error), "error");
+        }
+      })();
+    });
   };
 
   const legacyCopy = (text: string): boolean => {
@@ -406,6 +514,7 @@ export function mountTeamAvailabilityPanel(
     label.textContent = formatWeek(data.week_start);
     syncDivisionButtons();
     copyControls.hidden = !data.can_copy_overlaps;
+    importButton.hidden = !data.can_manage_availability;
     copyControls.querySelectorAll<HTMLButtonElement>("button").forEach(button => {
       button.disabled = selectedDivision === "all";
       button.title = selectedDivision === "all" ? "Select a division before copying." : "";
@@ -463,7 +572,13 @@ export function mountTeamAvailabilityPanel(
         <div class="prospect-table-scroll team-roster-scroll"><table class="prospect-table team-roster-table"><thead><tr><th>Player</th><th>Division</th><th>Slot</th><th>Status</th><th>Updated</th></tr></thead><tbody>
         ${data.players.map(player => `<tr class="prospect-row team-player-row" tabindex="0" data-player-id="${escapeHtml(player.sprocketPlayerId)}">
           <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong></td><td>${escapeHtml(player.division ?? "—")}</td><td>${escapeHtml(player.slot ?? "—")}</td>
-          <td>${!player.linked ? '<span class="status-pill status-pend">Unlinked</span>' : player.submitted ? '<span class="status-pill status-fa">Submitted</span>' : '<span class="status-pill status-pend">Missing</span>'}</td>
+          <td>${player.submitted
+            ? player.submissionSource === "staff"
+              ? '<span class="status-pill status-fa">Captain entry</span>'
+              : '<span class="status-pill status-fa">Submitted</span>'
+            : !player.linked
+              ? '<span class="status-pill status-pend">Missing · unlinked</span>'
+              : '<span class="status-pill status-pend">Missing</span>'}</td>
           <td>${escapeHtml(formatTimestamp(player.updatedAt))}</td></tr>`).join("")}
         </tbody></table></div>`;
     roster.querySelectorAll<HTMLTableRowElement>(".team-player-row").forEach(row => {
@@ -514,6 +629,7 @@ export function mountTeamAvailabilityPanel(
     void load();
   });
   panel.querySelector("#team-refresh")?.addEventListener("click", () => void load());
+  importButton.addEventListener("click", openAvailabilityImport);
   panel.querySelector("#copy-2-plus-times")?.addEventListener("click", () => void copyAvailability(2, "times"));
   panel.querySelector("#copy-3-plus-times")?.addEventListener("click", () => void copyAvailability(3, "times"));
   panel.querySelector("#copy-2-plus-players")?.addEventListener("click", () => void copyAvailability(2, "players"));
