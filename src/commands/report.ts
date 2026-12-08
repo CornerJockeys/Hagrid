@@ -3,7 +3,7 @@ import {discordDeferred, discordMessage, editOriginalInteraction, sendDiscordCha
 import {hasAgmPlusRole} from "../discord-roles";
 import {dumpThreadId} from "../dumps/config";
 import {buildReportMessages, type ReportKind} from "../dumps/format";
-import type {TeamDivision} from "../league/view";
+import {reportPostTarget, type ReportDivision} from "../dumps/report-scope";
 import type {DiscordCommandOption, DiscordInteraction, Env, ExecutionContextLike} from "../types";
 
 const REPORT_KINDS = new Set<ReportKind>(["eligibility", "salary", "usage", "playoff-usage"]);
@@ -18,20 +18,9 @@ function matchWeek(option: DiscordCommandOption | null): number | null {
   return Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
 }
 
-function division(option: DiscordCommandOption | null): TeamDivision | null {
+function division(option: DiscordCommandOption | null): ReportDivision | null {
   const raw = option?.options?.find(value => value.name === "division")?.value;
   return raw === "FL" || raw === "AL" || raw === "CL" || raw === "ML" ? raw : null;
-}
-
-export function reportPostTarget(
-  division: TeamDivision | null,
-  channelId: string | undefined,
-  reportThreadId: string,
-): {kind: "channel" | "thread"; id: string} | null {
-  if (division) {
-    return channelId ? {kind: "channel", id: channelId} : null;
-  }
-  return {kind: "thread", id: reportThreadId};
 }
 
 async function postReport(
@@ -40,7 +29,7 @@ async function postReport(
   franchiseName: string,
   kind: ReportKind,
   week: number,
-  division: TeamDivision | null,
+  division: ReportDivision | null,
 ): Promise<void> {
   try {
     const messages = await buildReportMessages(env, franchiseName, kind, week, division);
