@@ -341,7 +341,7 @@ export function mountTeamOverviewPanel(
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
               <h2>Playoff Games</h2>
-              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} regular-season games actually played for this franchise. Processed NCP rounds are excluded by exact Sprocket match and round IDs.</p>
+              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} regular-season games actually played for this franchise. Processed NCP rounds are excluded from this game count even though they still count toward regular slot usage.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
           </div>
@@ -393,7 +393,7 @@ export function mountTeamOverviewPanel(
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
               <h2>Playoff Usage</h2>
-              <p class="usage-modal-help">To remain playoff eligible, the team must be able to complete the regular season with a valid lineup. Each remaining Match Week needs 2 slot uses in 2s and 3 in 3s.</p>
+              <p class="usage-modal-help">To remain playoff eligible, the team must be able to complete the regular season with a valid lineup. This uses Sprocket's official role usage totals, including processed NCP usage. Each remaining Match Week needs 2 slot uses in 2s and 3 in 3s.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
           </div>
