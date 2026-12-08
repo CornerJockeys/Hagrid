@@ -193,6 +193,28 @@ const commands = [
     ],
   },
   {
+    name: "report",
+    description: "Post an official Hagrid report on demand (AGM+).",
+    type: 1,
+    options: [
+      ...["eligibility", "salary", "usage", "playoff-usage"].map(name => ({
+        type: 1,
+        name,
+        description: `Post the ${name === "playoff-usage" ? "playoff usage" : name} report.`,
+        options: [{
+          type: 4,
+          name: "match_week",
+          description: "Season 20 Match Week number.",
+          required: true,
+          choices: Array.from({length: 10}, (_, index) => ({
+            name: `Match Week ${index + 1}`,
+            value: index + 1,
+          })),
+        }],
+      })),
+    ],
+  },
+  {
     name: "replay",
     description: "Analyze a Rocket League replay.",
     type: 1,
