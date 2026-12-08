@@ -6,7 +6,6 @@ import {
   getCurrentLeagueSnapshot,
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
-import {assessPlayoffUsage, remainingFranchiseMatchWeeks} from "../league/playoff-usage";
 import type {TeamDivision} from "../league/view";
 import {applyNcpToRoleUsage} from "../ncp/usage";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
@@ -75,7 +74,6 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   const eligibilityToday = easternCalendarDate();
   const eligibilityWeekStart = currentLeagueWeekStart();
   const usageActive = today >= S20_USAGE_REPORT_START_DATE;
-  const remainingMatchWeeks = remainingFranchiseMatchWeeks(config.franchise_name, today);
 
   const [players, submissionResult, eligibilityRules, eligibilityEvents, usages] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
@@ -125,16 +123,6 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
     const salaries = roster.map(player => player.salary);
     const teamSalary = teamSalaryFromKnownPlayers(division, salaries);
     const capSpace = capSpaceFromKnownPlayers(division, salaries);
-    const countedSalaryIds = new Set(
-      roster
-        .filter(player => typeof player.salary === "number" && Number.isFinite(player.salary))
-        .sort((left, right) =>
-          (right.salary ?? Number.NEGATIVE_INFINITY) - (left.salary ?? Number.NEGATIVE_INFINITY) ||
-          (left.slot ?? "").localeCompare(right.slot ?? "", "en-US", {numeric: true}),
-        )
-        .slice(0, policy.teamSalaryPlayers)
-        .map(player => player.sprocketPlayerId),
-    );
 
     const divisionUsages = usages.filter(usage => {
       const code = divisionCode(usage.league);
@@ -143,18 +131,6 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
     const slotUsage = usageActive
       ? buildSlotUsagePlayers(division, roster, divisionUsages)
       : [];
-    const playoffUsage = usageActive && divisionUsages.length > 0
-      ? assessPlayoffUsage(
-          slotUsage.map(value => ({
-            slot: value.slot,
-            name: value.player.name,
-            doublesRemaining: value.doublesRemaining,
-            standardRemaining: value.standardRemaining,
-            combinedRemaining: value.combinedRemaining,
-          })),
-          remainingMatchWeeks,
-        )
-      : null;
 
     const linked = roster.filter(player => Boolean(player.discordId)).length;
     const submitted = roster.filter(player =>
@@ -178,13 +154,6 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
           policy.teamSalaryPlayers,
         ),
         salary_player_limit: policy.teamSalaryPlayers,
-        players: roster.map(player => ({
-          sprocket_player_id: player.sprocketPlayerId,
-          name: player.name,
-          slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
-          salary: player.salary,
-          counted: countedSalaryIds.has(player.sprocketPlayerId),
-        })),
       },
       slots: {
         filled: roster.length,
@@ -216,23 +185,6 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
             remaining: value.combinedRemaining,
           },
         })),
-      },
-      playoff_usage: {
-        active: usageActive,
-        data_available: divisionUsages.length > 0,
-        remaining_weeks: playoffUsage?.remainingWeeks ?? remainingMatchWeeks.length,
-        match_weeks: playoffUsage?.matchWeeks ?? remainingMatchWeeks,
-        can_finish: playoffUsage?.canFinish ?? null,
-        required: {
-          doubles: playoffUsage?.requiredDoubles ?? remainingMatchWeeks.length * 2,
-          standard: playoffUsage?.requiredStandard ?? remainingMatchWeeks.length * 3,
-          combined: playoffUsage?.requiredCombined ?? remainingMatchWeeks.length * 5,
-        },
-        available: {
-          doubles: playoffUsage?.availableDoubles ?? null,
-          standard: playoffUsage?.availableStandard ?? null,
-          combined: playoffUsage?.availableCombined ?? null,
-        },
       },
       availability: {
         week_start: weekStart,
