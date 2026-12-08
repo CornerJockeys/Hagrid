@@ -4,6 +4,7 @@ const REQUIRED_TABLES = [
   "guild_config",
   "franchise_players_current",
   "availability_submissions",
+  "availability_staff_entries",
   "scouting_players_current",
   "prospect_pool_current",
   "scouting_refresh_state",
