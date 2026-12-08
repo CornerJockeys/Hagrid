@@ -42,15 +42,15 @@ function parseFaultCode(value: string | undefined): NcpFault | null {
 
 function playoffEffect(gameCount: number | null, fault: NcpFault | "unknown"): string {
   if (fault === "at_fault") {
-    return "Playoff eligibility games: **No — this franchise was at fault.**";
+    return "Playoff game credit: **0 — this franchise was at fault.**";
   }
   if (fault === "not_at_fault" && (gameCount === 1 || gameCount === 5)) {
-    return `Playoff eligibility games: **Potentially yes — up to ${gameCount} NCP game${gameCount === 1 ? "" : "s"} may count because this franchise was not at fault.** Hagrid stores this context for the playoff-participation tracker.`;
+    return `Playoff game credit: **+${gameCount} game${gameCount === 1 ? "" : "s"} for each selected player.**`;
   }
   if (fault === "not_at_fault") {
-    return "Playoff eligibility games: **Potentially yes, but this older record does not contain the NCP game count.** Hagrid will not assume a credit amount.";
+    return "Playoff game credit: **0 until the NCP game count is known.**";
   }
-  return "Playoff eligibility games: **Unknown — this older record does not contain fault context, so Hagrid will not assume credit.**";
+  return "Playoff game credit: **0 — fault context is unknown.**";
 }
 
 function availableDivisions(interaction: DiscordInteraction): TeamDivision[] {
@@ -292,10 +292,10 @@ function playerReview(
     dummy ? "**Players charged (demo)**" : "**Players requested**",
     ...players.map(player => `Slot ${slotLabel(player.slot)} — **${player.name}**`),
     "",
-    dummy ? "**Usage effect (demo)**" : "**Usage effect if approved**",
-    ...players.map(player => `Slot ${slotLabel(player.slot)}: +1 series use`),
+    "**Slot usage**",
+    "No local slot-usage change. Sprocket role_usages is authoritative.",
     "",
-    "**Playoff eligibility effect**",
+    "**Player playoff participation**",
     playoffEffect(gameCount, fault),
   ];
   if (dummy) lines.push("", "_Dummy only — no NCP is saved or posted._");
@@ -357,7 +357,7 @@ function ncpRemovalReview(record: NcpRecordRow): string {
     `Slots currently charged: **${slots.length > 0 ? slots.join(", ") : "unknown"}**`,
     ...(players.length > 0 ? ["", "**Players**", ...players.map(player => `• Slot ${player.slot} — ${player.name}`)] : []),
     "",
-    "Removing this record will stop Hagrid from adding its local +1 NCP usage to those slots.",
+    "Removing this record will stop Hagrid from applying its local NCP playoff-game credit to the listed players.",
     "**The original NCP record and approval history will be retained for audit purposes.**",
   ].join("\n");
 }
@@ -367,8 +367,8 @@ function ncpVoidedAuditSummary(record: NcpRecordRow, actorId: string): string {
   return [
     `**NCP Usage Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
-    `Removed Hagrid's local NCP usage adjustment for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
-    "The approved NCP record was retained and marked voided; it no longer affects Hagrid usage totals.",
+    `Voided Hagrid's NCP participation record for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
+    "The approved NCP record was retained for audit history and no longer contributes playoff-game credit.",
     `Corrected by: <@${actorId}>`,
   ].join("\n");
 }
@@ -427,7 +427,7 @@ async function handleNcpRemoveComponent(
     return discordMessage("Only the AGM+ staff member who started this correction can continue it.");
   }
   if (!hasAgmPlusRole(interaction)) {
-    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP usage adjustment.");
+    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP participation record.");
   }
 
   if (action === "cancel") {
@@ -442,7 +442,7 @@ async function handleNcpRemoveComponent(
     if (!requestId) return discordMessage("Choose an approved NCP to remove.");
     const record = await activeApprovedNcp(env, interaction.guild_id, config.franchise_name, requestId);
     if (!record) {
-      return discordUpdateMessage("That approved NCP is no longer active in Hagrid's usage overlay.", []);
+      return discordUpdateMessage("That approved NCP participation record is no longer active.", []);
     }
     return discordUpdateMessage(
       ncpRemovalReview(record),
@@ -467,7 +467,7 @@ async function handleNcpRemoveComponent(
          AND voided_at IS NULL`,
     ).bind(actorId, requestId, interaction.guild_id).run();
     if (!update.success) {
-      return discordUpdateMessage("Hagrid could not remove that NCP usage adjustment.", []);
+      return discordUpdateMessage("Hagrid could not void that NCP participation record.", []);
     }
 
     try {
@@ -477,7 +477,7 @@ async function handleNcpRemoveComponent(
     }
 
     return discordUpdateMessage(
-      `✅ Removed the approved **${record.division} ${record.mode}** NCP from Hagrid's usage overlay. The original record is retained as voided for audit history.`,
+      `✅ Voided the approved **${record.division} ${record.mode}** NCP participation record. The original record is retained as voided for audit history.`,
       [],
     );
   }
@@ -523,7 +523,7 @@ function pendingSummary(
     "**Players / slots requested**",
     ...players.map(player => `• Slot ${slotLabel(player.slot)} — ${player.name}`),
     "",
-    "If approved: **1 series use is charged to each listed slot.**",
+    "If approved: **No local slot usage is added.** Sprocket role_usages remains the usage source of truth.",
     playoffEffect(gameCount, fault),
     `Requested by: <@${actorId}>`,
     "",
@@ -550,8 +550,8 @@ function reviewedSummary(
       : ["• Stored player detail could not be read."]),
     "",
     approved
-      ? "Usage consumed: **Yes — 1 series use per listed slot.**"
-      : "Usage consumed: **No — rejected requests do not affect usage.**",
+      ? "Slot usage: **No local adjustment — Sprocket role_usages is authoritative.**"
+      : "Slot usage: **No change.**",
     playoffEffect(record.ncp_game_count, record.franchise_fault),
     `Requested by: <@${record.created_by_discord_id}>`,
     `${approved ? "Approved" : "Rejected"} by: <@${reviewerId}>`,
@@ -643,18 +643,18 @@ export async function handleNcpRemoveCommand(
   const userId = invokerId(interaction);
   if (!userId) return discordMessage("Hagrid could not identify your Discord account.");
   if (!hasAgmPlusRole(interaction)) {
-    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP usage adjustment.");
+    return discordMessage("Only AGM, GM, or FM staff can remove an approved NCP participation record.");
   }
 
   const config = await getCachedGuildConfig(env, interaction.guild_id);
   if (!config) return discordMessage("No franchise is configured for this Discord server.");
   const records = await activeApprovedNcps(env, interaction.guild_id, config.franchise_name);
   if (records.length === 0) {
-    return discordMessage("There are no active approved NCPs in Hagrid's usage overlay to remove.");
+    return discordMessage("There are no active approved NCP participation records to remove.");
   }
 
   return discordMessage(
-    "**Remove approved NCP usage**\nChoose the NCP that should no longer be added to Hagrid's usage totals. The original record will be retained as voided.",
+    "**Remove NCP participation**\nChoose the NCP participation record that should no longer contribute playoff-game credit. The original record will be retained as voided.",
     true,
     ncpRemovalSelectComponents(userId, records),
   );
@@ -947,7 +947,7 @@ export async function handleNcpComponent(
     }
 
     return discordUpdateMessage(
-      `✅ NCP submitted for **${config.franchise_name} ${division} ${mode}**. It will not affect usage until AGM+ approves it in <#${NCP_THREAD_ID}>.`,
+      `✅ NCP participation submitted for **${config.franchise_name} ${division} ${mode}**. It will not alter slot usage; AGM+ approval in <#${NCP_THREAD_ID}> controls playoff-game credit.`,
       [],
     );
   }
