@@ -226,7 +226,7 @@ export async function buildPlayoffUsageMessages(
   const lines = [
     `**${franchise}${division ? ` · ${division}` : ""} — Match Week ${matchWeek} Playoff Usage Report**`,
     "",
-    "A team must retain enough slot usage to field valid lineups through Match Week 10.",
+    "A team must retain enough slot usage to field valid lineups through Match Week 10. Official Sprocket role_usages includes processed NCP usage.",
     `Remaining schedule: ${remainingWeeks.length > 0 ? `MW ${remainingWeeks.join(", ")}` : "complete"}.`,
     "",
   ];
