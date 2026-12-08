@@ -7,7 +7,6 @@ import {
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
 import type {TeamDivision} from "../league/view";
-import {applyNcpToRoleUsage} from "../ncp/usage";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {easternDate} from "../reminders/logic";
 import {
@@ -41,10 +40,9 @@ async function currentUsage(
   const cached = snapshot
     ? snapshotFranchiseRoleUsages(snapshot, franchise, CURRENT_MLE_SEASON)
     : [];
-  const base = cached.length > 0
+  return cached.length > 0
     ? cached
-    : await getFranchiseRoleUsagesForSeason(env, franchise, CURRENT_MLE_SEASON);
-  return applyNcpToRoleUsage(env.DB, franchise, CURRENT_MLE_SEASON, base);
+    : getFranchiseRoleUsagesForSeason(env, franchise, CURRENT_MLE_SEASON);
 }
 
 export async function getTeamOverview(request: Request, env: Env): Promise<Response> {
