@@ -392,7 +392,7 @@ export function mountTeamOverviewPanel(
           <div class="modal-heading">
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
-              <h2>Playoff Usage</h2>
+              <h2>Usage</h2>
               <p class="usage-modal-help">To remain playoff eligible, the team must be able to complete the regular season with a valid lineup. This uses Sprocket's official role usage totals, including processed NCP usage. Each remaining Match Week needs 2 slot uses in 2s and 3 in 3s.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
@@ -533,11 +533,11 @@ export function mountTeamOverviewPanel(
             </button>
             <button data-open-playoff-games="${team.division}">
               <span>Playoff Games</span>
-              <strong>${team.playoff_participation.eligible}/${team.playoff_participation.roster}</strong>
+              <strong>See Team</strong>
               <small>${team.playoff_participation.requirement} actual games per player</small>
             </button>
             <button data-open-playoff-usage="${team.division}">
-              <span>Playoff Usage</span>
+              <span>Usage</span>
               <strong>${!team.playoff_usage.active || !team.playoff_usage.data_available
                 ? "—"
                 : team.playoff_usage.can_finish ? "On track" : "At risk"}</strong>
