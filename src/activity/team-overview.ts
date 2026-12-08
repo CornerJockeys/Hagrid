@@ -30,6 +30,10 @@ interface SubmissionRow {
   discord_user_id: string;
 }
 
+interface StaffSubmissionRow {
+  sprocket_player_id: string;
+}
+
 function salaryNumber(value: number): number {
   return Math.round(value * 10) / 10;
 }
@@ -75,13 +79,18 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   const eligibilityWeekStart = currentLeagueWeekStart();
   const usageActive = today >= S20_USAGE_REPORT_START_DATE;
 
-  const [players, submissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpCredits] = await Promise.all([
+  const [players, submissionResult, staffSubmissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpCredits] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
     env.DB.prepare(
       `SELECT discord_user_id
        FROM availability_submissions
        WHERE guild_id = ? AND week_start = ?`,
     ).bind(auth.guildId, weekStart).all<SubmissionRow>(),
+    env.DB.prepare(
+      `SELECT sprocket_player_id
+       FROM availability_staff_entries
+       WHERE guild_id = ? AND week_start = ?`,
+    ).bind(auth.guildId, weekStart).all<StaffSubmissionRow>(),
     getLeagueEligibilityRules(env).catch(error => {
       console.error("Team Overview eligibility rules unavailable.", error);
       return [];
@@ -107,6 +116,7 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   ]);
 
   const submittedIds = new Set(submissionResult.results.map(row => row.discord_user_id));
+  const staffSubmittedPlayerIds = new Set(staffSubmissionResult.results.map(row => row.sprocket_player_id));
 
   const teams = visibleDivisions.map(division => {
     const roster = players
@@ -157,7 +167,10 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
 
     const linked = roster.filter(player => Boolean(player.discordId)).length;
     const submitted = roster.filter(player =>
-      Boolean(player.discordId && submittedIds.has(player.discordId)),
+      Boolean(
+        (player.discordId && submittedIds.has(player.discordId)) ||
+        staffSubmittedPlayerIds.has(player.sprocketPlayerId),
+      ),
     ).length;
 
     return {
