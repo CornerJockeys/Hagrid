@@ -5,6 +5,7 @@ import {
   type AvailabilitySubmission,
   type DivisionCode,
 } from "../availability/team";
+import {isEligibleForWeek} from "../eligibility";
 import type {Env} from "../types";
 import {getPlayerProfileMetadata} from "../player-meta";
 import {getCurrentCompetitiveFranchiseRoster} from "./roster";
@@ -15,6 +16,7 @@ import {
   AVAILABILITY_START_MINUTE,
   parseAvailabilitySlots,
   requestedAvailabilityWeek,
+  validAvailabilityWeekStart,
 } from "./availability";
 import {authenticateActivityRequest, isAuthResponse} from "./auth";
 
@@ -142,8 +144,13 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
     env.DB,
     summary.players.map(player => player.sprocketPlayerId),
   );
+  const rosterById = new Map(rosterPlayers.map(player => [player.sprocketPlayerId, player]));
   const withMetadata = (player: typeof summary.players[number]) => ({
     ...player,
+    eligibleForWeek: isEligibleForWeek(
+      rosterById.get(player.sprocketPlayerId)?.eligibleThrough ?? null,
+      weekStart,
+    ),
     joined_date: metadata.get(player.sprocketPlayerId)?.joinedDate ?? null,
     seasons_played: metadata.get(player.sprocketPlayerId)?.seasonsPlayed ?? null,
     seasons: metadata.get(player.sprocketPlayerId)?.seasons ?? [],
@@ -163,5 +170,80 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
     ...summary,
     players: summary.players.map(withMetadata),
     missing: summary.missing.map(withMetadata),
+  });
+}
+
+
+interface RemoveAvailabilityBody {
+  week_start?: unknown;
+  sprocket_player_id?: unknown;
+}
+
+export async function removeTeamPlayerAvailability(request: Request, env: Env): Promise<Response> {
+  const auth = await authenticateActivityRequest(request, env);
+  if (isAuthResponse(auth)) return auth;
+
+  const access = await getActivityAccess(env, auth);
+  if (!access.captainPlus) {
+    return Response.json(
+      {error: "Only current franchise Captain/AGM/GM/FM staff can remove team availability."},
+      {status: 403},
+    );
+  }
+
+  let body: RemoveAvailabilityBody;
+  try {
+    body = await request.json() as RemoveAvailabilityBody;
+  } catch {
+    return Response.json({error: "Request body must be valid JSON."}, {status: 400});
+  }
+
+  const weekStart = typeof body.week_start === "string" ? body.week_start.trim() : "";
+  const playerId = typeof body.sprocket_player_id === "string"
+    ? body.sprocket_player_id.trim()
+    : "";
+  if (!validAvailabilityWeekStart(weekStart)) {
+    return Response.json({error: "week_start must be a Monday in YYYY-MM-DD format."}, {status: 400});
+  }
+  if (!playerId) {
+    return Response.json({error: "sprocket_player_id is required."}, {status: 400});
+  }
+
+  const rosterPlayers = await getCurrentCompetitiveFranchiseRoster(env, auth.guildId);
+  const player = rosterPlayers.find(value => value.sprocketPlayerId === playerId) ?? null;
+  if (!player) {
+    return Response.json(
+      {error: "That player is no longer on the current competitive roster. Their stored availability is already excluded from Team Availability and copy output."},
+      {status: 404},
+    );
+  }
+
+  const playerDivision = divisionCode(player.skillGroup);
+  const visibleDivisions = activityVisibleDivisions(access, auth.roleIds);
+  if (!playerDivision || !visibleDivisions.includes(playerDivision)) {
+    return Response.json({error: "That player is outside your Activity access scope."}, {status: 403});
+  }
+
+  const statements = [
+    env.DB.prepare(
+      `DELETE FROM availability_staff_entries
+       WHERE guild_id = ? AND week_start = ? AND sprocket_player_id = ?`,
+    ).bind(auth.guildId, weekStart, playerId),
+  ];
+  if (player.discordId) {
+    statements.push(
+      env.DB.prepare(
+        `DELETE FROM availability_submissions
+         WHERE guild_id = ? AND week_start = ? AND discord_user_id = ?`,
+      ).bind(auth.guildId, weekStart, player.discordId),
+    );
+  }
+
+  await env.DB.batch(statements);
+  return Response.json({
+    ok: true,
+    week_start: weekStart,
+    sprocket_player_id: playerId,
+    name: player.name,
   });
 }
