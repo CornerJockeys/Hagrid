@@ -118,7 +118,7 @@ const commands = [
   },
   {
     name: "ncpremove",
-    description: "Remove an approved NCP from Hagrid usage totals (AGM+).",
+    description: "Void an approved NCP playoff-participation record (AGM+).",
     type: 1,
   },
   {
