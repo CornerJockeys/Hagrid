@@ -5,6 +5,8 @@ import {
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
 import {flFiveSlotUsageActive, remainingUsage, slotLabel, teamDivision, usagePolicyForDivision, type TeamDivision} from "../league/view";
+import {assessPlayoffUsage} from "../playoffs/usage";
+import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {getFranchisePlayers} from "../sprocket/players";
 import {getFranchiseRoleUsagesForSeason} from "../sprocket/role-usages";
 import {
@@ -41,6 +43,22 @@ function competitive(player: {slot: string | null; skillGroup: string | null}): 
   return Boolean(player.slot && /^PLAYER[A-Z0-9]+$/i.test(player.slot.trim()) && teamDivision(player.skillGroup));
 }
 
+function splitDumpLines(lines: string[]): string[] {
+  const messages: string[] = [];
+  let current = "";
+  for (const line of lines) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > 1900 && current) {
+      messages.push(current);
+      current = line;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) messages.push(current);
+  return messages;
+}
+
 export async function buildDumpMessages(
   env: Env,
   franchise: string,
@@ -61,6 +79,7 @@ export async function buildDumpMessages(
     });
 
   const lines = [title(franchise, matchWeek, kind), ""];
+  let playoffUsageLines: string[] | null = null;
 
   if (kind === "eligibility") {
     const weekStart = currentLeagueWeekStart();
@@ -129,20 +148,56 @@ export async function buildDumpMessages(
       }
       lines.push("");
     }
-  }
 
-  // Discord messages cap at 2000 chars. Split only at line boundaries.
-  const messages: string[] = [];
-  let current = "";
-  for (const line of lines) {
-    const candidate = current ? `${current}\n${line}` : line;
-    if (candidate.length > 1900 && current) {
-      messages.push(current);
-      current = line;
-    } else {
-      current = candidate;
+    const remainingWeeks = Array.from(
+      {length: Math.max(0, 11 - matchWeek)},
+      (_, index) => matchWeek + index,
+    );
+    playoffUsageLines = [
+      `**${franchise} — Match Week ${matchWeek} Playoff Usage Report**`,
+      "",
+      "A team must retain enough slot usage to field valid lineups through Match Week 10.",
+      `Remaining schedule: ${remainingWeeks.length > 0 ? `MW ${remainingWeeks.join(", ")}` : "complete"}.`,
+      "",
+    ];
+
+    for (const division of DIVISIONS) {
+      const roster = players.filter(player => teamDivision(player.skillGroup) === division);
+      if (roster.length === 0) continue;
+      const rows = usages.filter(usage => teamDivision(usage.league) === division);
+      if (rows.length === 0) {
+        playoffUsageLines.push(`⚠️ **${DIVISION_NAMES[division]}** — awaiting usage data`, "");
+        continue;
+      }
+
+      const slotUsage = buildSlotUsagePlayers(division, roster, rows);
+      const assessment = assessPlayoffUsage(
+        slotUsage.map(value => ({
+          slot: value.slot,
+          name: value.player.name,
+          doublesRemaining: value.doublesRemaining,
+          standardRemaining: value.standardRemaining,
+          combinedRemaining: value.combinedRemaining,
+        })),
+        remainingWeeks,
+      );
+      const icon = assessment.canFinish ? "✅" : "⚠️";
+      const label = assessment.canFinish ? "On track" : "At risk";
+      playoffUsageLines.push(
+        `${icon} **${DIVISION_NAMES[division]} — ${label}**`,
+        `Required through MW10: 2s **${assessment.requiredDoubles}** · 3s **${assessment.requiredStandard}** · combined **${assessment.requiredCombined}**`,
+        `Available capacity: 2s **${assessment.doublesCapacity}** · 3s **${assessment.standardCapacity}** · combined **${assessment.combinedCapacity}**`,
+      );
+      for (const value of slotUsage) {
+        playoffUsageLines.push(
+          `${value.slot} · ${value.player.name} · 2s ${value.doublesRemaining} left · 3s ${value.standardRemaining} left · total ${value.combinedRemaining} left`,
+        );
+      }
+      playoffUsageLines.push("");
     }
   }
-  if (current) messages.push(current);
+
+  const messages = splitDumpLines(lines);
+  if (playoffUsageLines) messages.push(...splitDumpLines(playoffUsageLines));
   return messages;
 }
