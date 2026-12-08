@@ -45,6 +45,8 @@ export async function importTeamAvailability(request: Request, env: Env): Promis
   }
   if (body.text.length > 12_000) return error("Availability text is too long.");
 
+  const weekStart = body.week_start;
+  const importText = body.text;
   const visibleDivisions = activityVisibleDivisions(access, auth.roleIds);
   const roster = (await getCurrentCompetitiveFranchiseRoster(env, auth.guildId))
     .map(player => ({
@@ -57,10 +59,10 @@ export async function importTeamAvailability(request: Request, env: Env): Promis
       discordUserId: player.discordId,
     }))
     .filter(isCompetitiveAvailabilityPlayer)
-    .filter(player => player.division && visibleDivisions.includes(player.division));
+    .filter(player => player.division !== null && visibleDivisions.some(value => value === player.division));
 
   const parsed = parseAvailabilityImport(
-    body.text,
+    importText,
     roster.map(player => ({
       sprocketPlayerId: player.sprocketPlayerId,
       name: player.name,
@@ -98,7 +100,7 @@ export async function importTeamAvailability(request: Request, env: Env): Promis
            updated_at = CURRENT_TIMESTAMP`,
       ).bind(
         auth.guildId,
-        body.week_start,
+        weekStart,
         entry.sprocketPlayerId,
         JSON.stringify(entry.slots),
         auth.userId,
@@ -114,7 +116,7 @@ export async function importTeamAvailability(request: Request, env: Env): Promis
   return Response.json({
     ok: true,
     committed: commit,
-    week_start: body.week_start,
+    week_start: weekStart,
     entries: parsed.entries,
     errors: parsed.errors,
   });
