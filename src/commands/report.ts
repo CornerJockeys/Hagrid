@@ -1,8 +1,9 @@
 import {getCachedGuildConfig} from "../config-cache";
-import {discordDeferred, discordMessage, editOriginalInteraction, sendDiscordThreadMessage} from "../discord";
+import {discordDeferred, discordMessage, editOriginalInteraction, sendDiscordChannelMessage, sendDiscordThreadMessage} from "../discord";
 import {hasAgmPlusRole} from "../discord-roles";
 import {dumpThreadId} from "../dumps/config";
 import {buildReportMessages, type ReportKind} from "../dumps/format";
+import type {TeamDivision} from "../league/view";
 import type {DiscordCommandOption, DiscordInteraction, Env, ExecutionContextLike} from "../types";
 
 const REPORT_KINDS = new Set<ReportKind>(["eligibility", "salary", "usage", "playoff-usage"]);
@@ -17,15 +18,33 @@ function matchWeek(option: DiscordCommandOption | null): number | null {
   return Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
 }
 
+function division(option: DiscordCommandOption | null): TeamDivision | null {
+  const raw = option?.options?.find(value => value.name === "division")?.value;
+  return raw === "FL" || raw === "AL" || raw === "CL" || raw === "ML" ? raw : null;
+}
+
 async function postReport(
   interaction: DiscordInteraction,
   env: Env,
   franchiseName: string,
   kind: ReportKind,
   week: number,
+  division: TeamDivision | null,
 ): Promise<void> {
   try {
-    const messages = await buildReportMessages(env, franchiseName, kind, week);
+    const messages = await buildReportMessages(env, franchiseName, kind, week, division);
+    if (division) {
+      if (!interaction.channel_id) throw new Error("Discord did not provide the channel where the report command was run.");
+      for (const message of messages) {
+        await sendDiscordChannelMessage(env, interaction.channel_id, message);
+      }
+      await editOriginalInteraction(
+        interaction,
+        `✅ Posted the **${division} ${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} in this channel.`,
+      );
+      return;
+    }
+
     const threadId = dumpThreadId(kind);
     for (const message of messages) {
       await sendDiscordThreadMessage(env, threadId, message);
@@ -33,7 +52,7 @@ async function postReport(
 
     await editOriginalInteraction(
       interaction,
-      `✅ Posted the **${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} to <#${threadId}>.`,
+      `✅ Posted the full **${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} to <#${threadId}>.`,
     );
   } catch (error) {
     console.error("Manual report failed", {kind, week, error});
@@ -68,6 +87,7 @@ export async function handleReportCommand(
   }
   const week = matchWeek(selected);
   if (!week) return discordMessage("Choose a valid Match Week from 1–10.");
+  const selectedDivision = division(selected);
 
   const config = await getCachedGuildConfig(env, interaction.guild_id);
   if (!config) return discordMessage("No franchise is configured for this Discord server.");
@@ -76,6 +96,6 @@ export async function handleReportCommand(
     return discordMessage("This Discord interaction cannot be deferred safely. Please try again.");
   }
 
-  ctx.waitUntil(postReport(interaction, env, config.franchise_name, kind, week));
+  ctx.waitUntil(postReport(interaction, env, config.franchise_name, kind, week, selectedDivision));
   return discordDeferred();
 }
