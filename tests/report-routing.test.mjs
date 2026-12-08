@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {reportPostTarget} from "../src/commands/report.ts";
-import {reportDivisions} from "../src/dumps/format.ts";
+import {
+  reportDivisions,
+  reportPostTarget,
+} from "../src/dumps/report-scope.ts";
 
 test("division reports target only the selected division", () => {
   assert.deepEqual(reportDivisions("FL"), ["FL"]);
