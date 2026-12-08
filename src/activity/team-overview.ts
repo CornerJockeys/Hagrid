@@ -7,7 +7,8 @@ import {
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
 import type {TeamDivision} from "../league/view";
-import {buildPlayoffParticipation, getApprovedNcpPlayoffCredits} from "../playoffs/participation";
+import {buildPlayoffParticipation, getApprovedNcpRoundKeys} from "../playoffs/participation";
+import {assessPlayoffUsage, remainingFranchiseMatchWeeks} from "../playoffs/usage";
 import {buildSlotUsagePlayers} from "../reminders/usage-summary";
 import {easternDate} from "../reminders/logic";
 import {
@@ -78,8 +79,9 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   const eligibilityToday = easternCalendarDate();
   const eligibilityWeekStart = currentLeagueWeekStart();
   const usageActive = today >= S20_USAGE_REPORT_START_DATE;
+  const remainingMatchWeeks = remainingFranchiseMatchWeeks(config.franchise_name, today);
 
-  const [players, submissionResult, staffSubmissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpCredits] = await Promise.all([
+  const [players, submissionResult, staffSubmissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpRoundKeys] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
     env.DB.prepare(
       `SELECT discord_user_id
@@ -109,9 +111,9 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       console.error("Team Overview playoff participation source unavailable.", error);
       return [];
     }),
-    getApprovedNcpPlayoffCredits(env.DB, config.franchise_name, CURRENT_MLE_SEASON).catch(error => {
-      console.error("Team Overview NCP playoff credits unavailable.", error);
-      return new Map<string, number>();
+    getApprovedNcpRoundKeys(env.DB, config.franchise_name, CURRENT_MLE_SEASON).catch(error => {
+      console.error("Team Overview NCP round exclusions unavailable.", error);
+      return new Set<string>();
     }),
   ]);
 
@@ -153,7 +155,7 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
     );
 
     const participationById = new Map(
-      buildPlayoffParticipation(roster, matchGames, config.franchise_name, ncpCredits)
+      buildPlayoffParticipation(roster, matchGames, config.franchise_name, ncpRoundKeys)
         .map(value => [value.sprocketPlayerId, value]),
     );
 
@@ -164,6 +166,18 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
     const slotUsage = usageActive
       ? buildSlotUsagePlayers(division, roster, divisionUsages)
       : [];
+    const playoffUsage = usageActive && divisionUsages.length > 0
+      ? assessPlayoffUsage(
+          slotUsage.map(value => ({
+            slot: value.slot,
+            name: value.player.name,
+            doublesRemaining: value.doublesRemaining,
+            standardRemaining: value.standardRemaining,
+            combinedRemaining: value.combinedRemaining,
+          })),
+          remainingMatchWeeks,
+        )
+      : null;
 
     const linked = roster.filter(player => Boolean(player.discordId)).length;
     const submitted = roster.filter(player =>
@@ -208,13 +222,38 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
             sprocket_player_id: player.sprocketPlayerId,
             name: player.name,
             slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
-            official_games: participation?.officialGames ?? 0,
-            ncp_credit_games: participation?.ncpCreditGames ?? 0,
-            credited_games: participation?.creditedGames ?? 0,
+            recorded_games: participation?.recordedGames ?? 0,
+            ncp_excluded_games: participation?.ncpExcludedGames ?? 0,
+            counted_games: participation?.countedGames ?? 0,
             remaining: participation?.remaining ?? 15,
             eligible: participation?.eligible ?? false,
           };
         }),
+      },
+      playoff_usage: {
+        active: usageActive,
+        data_available: divisionUsages.length > 0,
+        remaining_weeks: playoffUsage?.remainingWeeks ?? remainingMatchWeeks.length,
+        match_weeks: playoffUsage?.matchWeeks ?? remainingMatchWeeks,
+        can_finish: playoffUsage?.canFinish ?? null,
+        reason: playoffUsage?.reason ?? null,
+        required: {
+          doubles: playoffUsage?.requiredDoubles ?? remainingMatchWeeks.length * 2,
+          standard: playoffUsage?.requiredStandard ?? remainingMatchWeeks.length * 3,
+          combined: playoffUsage?.requiredCombined ?? remainingMatchWeeks.length * 5,
+        },
+        capacity: {
+          doubles: playoffUsage?.doublesCapacity ?? null,
+          standard: playoffUsage?.standardCapacity ?? null,
+          combined: playoffUsage?.combinedCapacity ?? null,
+        },
+        slots: slotUsage.map(value => ({
+          slot: value.slot,
+          name: value.player.name,
+          doubles_remaining: value.doublesRemaining,
+          standard_remaining: value.standardRemaining,
+          combined_remaining: value.combinedRemaining,
+        })),
       },
       slots: {
         filled: roster.length,
