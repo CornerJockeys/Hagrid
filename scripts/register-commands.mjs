@@ -108,17 +108,17 @@ const commands = [
   },
   {
     name: "ncp",
-    description: "Submit a franchise NCP for AGM+ approval (Captain+).",
+    description: "Record processed NCP rounds for AGM+ approval (Captain+).",
     type: 1,
   },
   {
     name: "ncpdummy",
-    description: "Preview the NCP workflow without saving anything (Captain+).",
+    description: "Preview processed NCP round tracking without saving (Captain+).",
     type: 1,
   },
   {
     name: "ncpremove",
-    description: "Void an approved NCP playoff-participation record (AGM+).",
+    description: "Void approved processed NCP round exclusions (AGM+).",
     type: 1,
   },
   {
@@ -193,6 +193,28 @@ const commands = [
     ],
   },
   {
+    name: "report",
+    description: "Post an official Hagrid report on demand (AGM+).",
+    type: 1,
+    options: [
+      ...["eligibility", "salary", "usage", "playoff-usage"].map(name => ({
+        type: 1,
+        name,
+        description: `Post the ${name === "playoff-usage" ? "playoff usage" : name} report.`,
+        options: [{
+          type: 4,
+          name: "match_week",
+          description: "Season 20 Match Week number.",
+          required: true,
+          choices: Array.from({length: 10}, (_, index) => ({
+            name: `Match Week ${index + 1}`,
+            value: index + 1,
+          })),
+        }],
+      })),
+    ],
+  },
+  {
     name: "replay",
     description: "Analyze a Rocket League replay.",
     type: 1,
@@ -250,7 +272,7 @@ const commands = [
       {
         type: 1,
         name: "dump",
-        description: "Simulate a weekly eligibility, salary, or usage dump in this channel.",
+        description: "Simulate eligibility, salary, usage, or playoff-usage reports.",
       },
     ],
   },

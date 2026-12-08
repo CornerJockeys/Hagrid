@@ -4,22 +4,17 @@ import type {D1Database} from "../types";
 
 export const S20_PLAYOFF_GAME_REQUIREMENT = 15;
 
-interface NcpParticipationRow {
-  players_json: string;
-  ncp_game_count: number | null;
-  franchise_fault: "at_fault" | "not_at_fault" | "unknown";
+interface NcpRoundRow {
+  match_id: string | null;
+  round_ids_json: string;
   voided_at: string | null;
-}
-
-interface StoredNcpPlayer {
-  sprocketPlayerId?: unknown;
 }
 
 export interface PlayoffParticipation {
   sprocketPlayerId: string;
-  officialGames: number;
-  ncpCreditGames: number;
-  creditedGames: number;
+  recordedGames: number;
+  ncpExcludedGames: number;
+  countedGames: number;
   requirement: number;
   remaining: number;
   eligible: boolean;
@@ -29,46 +24,41 @@ function sameText(left: string, right: string): boolean {
   return left.trim().localeCompare(right.trim(), "en-US", {sensitivity: "base"}) === 0;
 }
 
-function ncpCreditsFromRows(
-  rows: readonly NcpParticipationRow[],
-): Map<string, number> {
-  const credits = new Map<string, number>();
+export function ncpRoundKeysFromRows(rows: readonly NcpRoundRow[]): Set<string> {
+  const keys = new Set<string>();
   for (const row of rows) {
-    if (row.voided_at || row.franchise_fault !== "not_at_fault") continue;
-    if (row.ncp_game_count !== 1 && row.ncp_game_count !== 5) continue;
-
-    let players: unknown;
+    if (row.voided_at || !row.match_id) continue;
+    let roundIds: unknown;
     try {
-      players = JSON.parse(row.players_json);
+      roundIds = JSON.parse(row.round_ids_json);
     } catch {
       continue;
     }
-    if (!Array.isArray(players)) continue;
-
-    for (const value of players) {
-      if (!value || typeof value !== "object") continue;
-      const playerId = (value as StoredNcpPlayer).sprocketPlayerId;
-      if (typeof playerId !== "string" || playerId.trim() === "") continue;
-      credits.set(playerId, (credits.get(playerId) ?? 0) + row.ncp_game_count);
+    if (!Array.isArray(roundIds)) continue;
+    for (const roundId of roundIds) {
+      if (typeof roundId !== "string" || !roundId.trim()) continue;
+      keys.add(`${row.match_id}|${roundId.trim()}`);
     }
   }
-  return credits;
+  return keys;
 }
 
-export async function getApprovedNcpPlayoffCredits(
+export async function getApprovedNcpRoundKeys(
   db: D1Database,
   franchiseName: string,
   seasonNumber: number,
-): Promise<Map<string, number>> {
+): Promise<Set<string>> {
   const result = await db.prepare(
-    `SELECT players_json, ncp_game_count, franchise_fault, voided_at
+    `SELECT match_id, round_ids_json, voided_at
      FROM ncp_records
      WHERE LOWER(franchise_name) = LOWER(?)
        AND season_number = ?
-       AND status = 'approved'`,
-  ).bind(franchiseName, seasonNumber).all<NcpParticipationRow>();
+       AND status = 'approved'
+       AND voided_at IS NULL
+       AND match_id IS NOT NULL`,
+  ).bind(franchiseName, seasonNumber).all<NcpRoundRow>();
 
-  return ncpCreditsFromRows(result.results);
+  return ncpRoundKeysFromRows(result.results);
 }
 
 export function buildPlayoffParticipation(
@@ -79,36 +69,37 @@ export function buildPlayoffParticipation(
   }[],
   games: readonly PlayerMatchGame[],
   franchiseName: string,
-  ncpCredits: ReadonlyMap<string, number>,
+  ncpRoundKeys: ReadonlySet<string>,
 ): PlayoffParticipation[] {
   return roster.map(player => {
     const memberId = player.memberId;
     const playerDivision = divisionCode(player.skillGroup);
-    const uniqueGames = new Set<string>();
+    const recorded = new Set<string>();
+    const excluded = new Set<string>();
 
     if (memberId) {
       for (const game of games) {
         if (game.memberId !== memberId) continue;
         if (!sameText(game.teamName, franchiseName)) continue;
         if (playerDivision && divisionCode(game.skillGroup) !== playerDivision) continue;
-        uniqueGames.add(`${game.matchId}|${game.roundId}`);
+        const key = `${game.matchId}|${game.roundId}`;
+        recorded.add(key);
+        if (ncpRoundKeys.has(key)) excluded.add(key);
       }
     }
 
-    const officialGames = uniqueGames.size;
-    const ncpCreditGames = ncpCredits.get(player.sprocketPlayerId) ?? 0;
-    const creditedGames = officialGames + ncpCreditGames;
+    const recordedGames = recorded.size;
+    const ncpExcludedGames = excluded.size;
+    const countedGames = Math.max(0, recordedGames - ncpExcludedGames);
 
     return {
       sprocketPlayerId: player.sprocketPlayerId,
-      officialGames,
-      ncpCreditGames,
-      creditedGames,
+      recordedGames,
+      ncpExcludedGames,
+      countedGames,
       requirement: S20_PLAYOFF_GAME_REQUIREMENT,
-      remaining: Math.max(0, S20_PLAYOFF_GAME_REQUIREMENT - creditedGames),
-      eligible: creditedGames >= S20_PLAYOFF_GAME_REQUIREMENT,
+      remaining: Math.max(0, S20_PLAYOFF_GAME_REQUIREMENT - countedGames),
+      eligible: countedGames >= S20_PLAYOFF_GAME_REQUIREMENT,
     };
   });
 }
-
-export {ncpCreditsFromRows};

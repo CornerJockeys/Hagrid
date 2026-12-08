@@ -42,11 +42,31 @@ interface PlayoffPlayer {
   sprocket_player_id: string;
   name: string;
   slot: string;
-  official_games: number;
-  ncp_credit_games: number;
-  credited_games: number;
+  recorded_games: number;
+  ncp_excluded_games: number;
+  counted_games: number;
   remaining: number;
   eligible: boolean;
+}
+
+interface PlayoffUsageSlot {
+  slot: string;
+  name: string;
+  doubles_remaining: number;
+  standard_remaining: number;
+  combined_remaining: number;
+}
+
+interface PlayoffUsage {
+  active: boolean;
+  data_available: boolean;
+  remaining_weeks: number;
+  match_weeks: number[];
+  can_finish: boolean | null;
+  reason: "ok" | "2s" | "3s" | "combined" | null;
+  required: {doubles: number; standard: number; combined: number};
+  capacity: {doubles: number | null; standard: number | null; combined: number | null};
+  slots: PlayoffUsageSlot[];
 }
 
 interface TeamOverviewRow {
@@ -71,6 +91,7 @@ interface TeamOverviewRow {
     roster: number;
     players: PlayoffPlayer[];
   };
+  playoff_usage: PlayoffUsage;
   slots: {
     filled: number;
     limit: number;
@@ -287,7 +308,7 @@ export function mountTeamOverviewPanel(
     const rows = [...team.playoff_participation.players]
       .sort((left, right) =>
         Number(left.eligible) - Number(right.eligible) ||
-        left.credited_games - right.credited_games ||
+        left.counted_games - right.counted_games ||
         left.slot.localeCompare(right.slot, "en-US", {numeric: true}),
       )
       .map(player => `
@@ -298,16 +319,16 @@ export function mountTeamOverviewPanel(
           </div>
           <div class="usage-detail-grid">
             <div class="detail-metric">
-              <span>Credited</span>
-              <strong>${player.credited_games}/${team.playoff_participation.requirement}</strong>
+              <span>Counted games</span>
+              <strong>${player.counted_games}/${team.playoff_participation.requirement}</strong>
             </div>
             <div class="detail-metric">
-              <span>Official games</span>
-              <strong>${player.official_games}</strong>
+              <span>Recorded games</span>
+              <strong>${player.recorded_games}</strong>
             </div>
             <div class="detail-metric">
-              <span>NCP credit</span>
-              <strong>${player.ncp_credit_games}</strong>
+              <span>NCP excluded</span>
+              <strong>${player.ncp_excluded_games}</strong>
             </div>
           </div>
         </div>`).join("");
@@ -320,9 +341,67 @@ export function mountTeamOverviewPanel(
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
               <h2>Playoff Games</h2>
-              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} credited regular-season games for this franchise. Approved not-at-fault NCP records can add game credit.</p>
+              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} regular-season games actually played for this franchise. Processed NCP rounds are excluded by exact Sprocket match and round IDs.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
+          </div>
+          <div class="usage-detail-list">${rows}</div>
+        </div>
+      </div>`;
+    document.body.classList.add("modal-open");
+    modalRoot.querySelectorAll<HTMLElement>("[data-close-high-usage]").forEach(element => {
+      element.addEventListener("click", closeHighUsage);
+    });
+  };
+
+  const openPlayoffUsage = (team: TeamOverviewRow): void => {
+    const usage = team.playoff_usage;
+    const status = !usage.active
+      ? "Usage tracking has not started yet."
+      : !usage.data_available
+        ? "Hagrid is awaiting current slot-usage data for this team."
+        : usage.can_finish
+          ? "The current slot-usage balance can still field valid 2s and 3s lineups through Match Week 10."
+          : usage.reason === "2s"
+            ? "The team does not have enough remaining 2s slot uses to complete the regular season."
+            : usage.reason === "3s"
+              ? "The team does not have enough remaining 3s slot uses to complete the regular season."
+              : "The remaining combined slot uses cannot be distributed into valid lineups through Match Week 10.";
+
+    const weeks = usage.match_weeks.length > 0
+      ? `MW ${usage.match_weeks.join(", ")}`
+      : "Regular season complete";
+
+    const rows = usage.slots.map(player => `
+      <div class="usage-detail-player">
+        <div class="usage-detail-player-heading">
+          <strong>${escapeHtml(player.name)}</strong>
+          <span>Slot ${escapeHtml(player.slot)}</span>
+        </div>
+        <div class="usage-detail-grid">
+          <div class="detail-metric"><span>2s left</span><strong>${player.doubles_remaining}</strong></div>
+          <div class="detail-metric"><span>3s left</span><strong>${player.standard_remaining}</strong></div>
+          <div class="detail-metric"><span>Combined left</span><strong>${player.combined_remaining}</strong></div>
+        </div>
+      </div>`).join("");
+
+    modalRoot.innerHTML = `
+      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} playoff usage">
+        <button class="modal-backdrop" data-close-high-usage aria-label="Close"></button>
+        <div class="prospect-modal-card usage-modal-card">
+          <div class="modal-heading">
+            <div>
+              <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
+              <h2>Playoff Usage</h2>
+              <p class="usage-modal-help">To remain playoff eligible, the team must be able to complete the regular season with a valid lineup. Each remaining Match Week needs 2 slot uses in 2s and 3 in 3s.</p>
+            </div>
+            <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
+          </div>
+          <div class="notice-card"><p>${escapeHtml(status)}</p><small>${escapeHtml(weeks)}</small></div>
+          <div class="detail-summary">
+            <div class="detail-metric"><span>2s capacity</span><strong>${usage.capacity.doubles ?? "—"} / ${usage.required.doubles}</strong><small>available / required</small></div>
+            <div class="detail-metric"><span>3s capacity</span><strong>${usage.capacity.standard ?? "—"} / ${usage.required.standard}</strong><small>available / required</small></div>
+            <div class="detail-metric"><span>Combined</span><strong>${usage.capacity.combined ?? "—"} / ${usage.required.combined}</strong><small>available / required</small></div>
           </div>
           <div class="usage-detail-list">${rows}</div>
         </div>
@@ -455,7 +534,16 @@ export function mountTeamOverviewPanel(
             <button data-open-playoff-games="${team.division}">
               <span>Playoff Games</span>
               <strong>${team.playoff_participation.eligible}/${team.playoff_participation.roster}</strong>
-              <small>${team.playoff_participation.requirement} games per player</small>
+              <small>${team.playoff_participation.requirement} actual games per player</small>
+            </button>
+            <button data-open-playoff-usage="${team.division}">
+              <span>Playoff Usage</span>
+              <strong>${!team.playoff_usage.active || !team.playoff_usage.data_available
+                ? "—"
+                : team.playoff_usage.can_finish ? "On track" : "At risk"}</strong>
+              <small>${team.playoff_usage.remaining_weeks === 0
+                ? "Regular season complete"
+                : `${team.playoff_usage.remaining_weeks} week${team.playoff_usage.remaining_weeks === 1 ? "" : "s"} remaining`}</small>
             </button>
             <button data-open-team-page="availability">
               <span>Availability</span>
@@ -488,6 +576,13 @@ export function mountTeamOverviewPanel(
         const division = button.dataset.openPlayoffGames as Division | undefined;
         const team = overview?.teams.find(value => value.division === division);
         if (team) openPlayoffParticipation(team);
+      });
+    });
+    cards.querySelectorAll<HTMLButtonElement>("[data-open-playoff-usage]").forEach(button => {
+      button.addEventListener("click", () => {
+        const division = button.dataset.openPlayoffUsage as Division | undefined;
+        const team = overview?.teams.find(value => value.division === division);
+        if (team) openPlayoffUsage(team);
       });
     });
   };

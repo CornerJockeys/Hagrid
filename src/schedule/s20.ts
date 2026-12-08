@@ -135,7 +135,7 @@ export function s20ScheduleWeek(matchWeek: number): S20ScheduleWeek | null {
 }
 
 
-function mondayIsoForDate(value: string): string {
+export function mondayIsoForDate(value: string): string {
   const date = new Date(`${value}T12:00:00Z`);
   if (Number.isNaN(date.getTime())) return "";
   const daysSinceMonday = (date.getUTCDay() + 6) % 7;
@@ -145,4 +145,9 @@ function mondayIsoForDate(value: string): string {
 
 export function s20MatchWeekForNewWeekDate(date: string): number | null {
   return S20_SCHEDULE_WEEKS.find(week => mondayIsoForDate(week.startDate) === date)?.matchWeek ?? null;
+}
+
+export function s20NewWeekDate(matchWeek: number): string | null {
+  const week = s20ScheduleWeek(matchWeek);
+  return week ? mondayIsoForDate(week.startDate) : null;
 }

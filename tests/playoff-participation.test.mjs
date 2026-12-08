@@ -3,36 +3,27 @@ import test from "node:test";
 
 import {
   buildPlayoffParticipation,
-  ncpCreditsFromRows,
+  ncpRoundKeysFromRows,
 } from "../src/playoffs/participation.ts";
 
-test("NCP playoff credits count only approved non-fault participation rows supplied to the helper", () => {
-  const credits = ncpCreditsFromRows([
+test("processed NCP round keys use exact match_id + round_id identities", () => {
+  const keys = ncpRoundKeysFromRows([
     {
-      players_json: JSON.stringify([{sprocketPlayerId:"p1"},{sprocketPlayerId:"p2"}]),
-      ncp_game_count: 5,
-      franchise_fault: "not_at_fault",
+      match_id: "10",
+      round_ids_json: JSON.stringify(["1", "2"]),
       voided_at: null,
     },
     {
-      players_json: JSON.stringify([{sprocketPlayerId:"p1"}]),
-      ncp_game_count: 1,
-      franchise_fault: "at_fault",
-      voided_at: null,
-    },
-    {
-      players_json: JSON.stringify([{sprocketPlayerId:"p1"}]),
-      ncp_game_count: 1,
-      franchise_fault: "not_at_fault",
+      match_id: "11",
+      round_ids_json: JSON.stringify(["3"]),
       voided_at: "2026-12-01 12:00:00",
     },
   ]);
 
-  assert.equal(credits.get("p1"), 5);
-  assert.equal(credits.get("p2"), 5);
+  assert.deepEqual([...keys].sort(), ["10|1", "10|2"]);
 });
 
-test("playoff participation counts unique official rounds plus NCP credit toward 15 games", () => {
+test("playoff participation excludes NCP rounds only for players actually present in those rounds", () => {
   const roster = [
     {sprocketPlayerId:"p1",memberId:"m1",skillGroup:"Foundation League"},
     {sprocketPlayerId:"p2",memberId:"m2",skillGroup:"Foundation League"},
@@ -42,6 +33,7 @@ test("playoff participation counts unique official rounds plus NCP credit toward
     {memberId:"m1",teamName:"Wizards",skillGroup:"Foundation League",mode:"2s",matchId:"10",roundId:"1"},
     {memberId:"m1",teamName:"Wizards",skillGroup:"Foundation League",mode:"2s",matchId:"10",roundId:"2"},
     {memberId:"m1",teamName:"Other",skillGroup:"Foundation League",mode:"2s",matchId:"11",roundId:"1"},
+    {memberId:"m2",teamName:"Wizards",skillGroup:"Foundation League",mode:"3s",matchId:"10",roundId:"2"},
     {memberId:"m2",teamName:"Wizards",skillGroup:"Foundation League",mode:"3s",matchId:"12",roundId:"1"},
   ];
 
@@ -49,19 +41,25 @@ test("playoff participation counts unique official rounds plus NCP credit toward
     roster,
     games,
     "Wizards",
-    new Map([["p1", 5], ["p2", 14]]),
+    new Set(["10|2"]),
   );
 
   assert.deepEqual(rows[0], {
     sprocketPlayerId:"p1",
-    officialGames:2,
-    ncpCreditGames:5,
-    creditedGames:7,
+    recordedGames:2,
+    ncpExcludedGames:1,
+    countedGames:1,
     requirement:15,
-    remaining:8,
+    remaining:14,
     eligible:false,
   });
-  assert.equal(rows[1].creditedGames, 15);
-  assert.equal(rows[1].remaining, 0);
-  assert.equal(rows[1].eligible, true);
+  assert.deepEqual(rows[1], {
+    sprocketPlayerId:"p2",
+    recordedGames:2,
+    ncpExcludedGames:1,
+    countedGames:1,
+    requirement:15,
+    remaining:14,
+    eligible:false,
+  });
 });

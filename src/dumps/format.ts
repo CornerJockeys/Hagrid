@@ -1,21 +1,28 @@
-import {isEligibleForWeek, currentLeagueWeekStart} from "../eligibility";
+import {isEligibleForWeek} from "../eligibility";
+import {eligibilityReachedDuringWeek, easternCalendarDate} from "../eligibility-decay";
 import {
   getCurrentLeagueSnapshot,
   snapshotFranchisePlayers,
   snapshotFranchiseRoleUsages,
 } from "../league/cache";
 import {flFiveSlotUsageActive, remainingUsage, slotLabel, teamDivision, usagePolicyForDivision, type TeamDivision} from "../league/view";
-import {getFranchisePlayers} from "../sprocket/players";
-import {getFranchiseRoleUsagesForSeason} from "../sprocket/role-usages";
+import {assessPlayoffUsage} from "../playoffs/usage";
+import {buildSlotUsagePlayers} from "../reminders/usage-summary";
+import {s20NewWeekDate} from "../schedule/s20";
 import {
   CURRENT_MLE_SEASON,
   capSpaceFromKnownPlayers,
   divisionPolicy,
   teamSalaryFromKnownPlayers,
 } from "../season-policy";
+import {getEligibilityEvents, getLeagueEligibilityRules} from "../sprocket/eligibility-data";
+import {getFranchisePlayers} from "../sprocket/players";
+import {getFranchiseRoleUsagesForSeason} from "../sprocket/role-usages";
 import type {Env} from "../types";
 
 export type DumpKind = "eligibility" | "salary" | "usage";
+export type ReportKind = DumpKind | "playoff-usage";
+
 const DIVISIONS: TeamDivision[] = ["FL", "AL", "CL", "ML"];
 const DIVISION_NAMES: Record<TeamDivision, string> = {
   FL: "Foundation League",
@@ -32,6 +39,12 @@ function salaryNumber(value: number): string {
   return Number.isInteger(value) ? value.toFixed(0) : value.toFixed(1);
 }
 
+function shortDate(value: string): string {
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("en-US", {month:"short", day:"numeric", timeZone:"UTC"}).format(date);
+}
+
 function title(franchise: string, matchWeek: number, kind: DumpKind): string {
   const label = kind === "eligibility" ? "Eligibility" : kind === "salary" ? "Salary" : "Usage";
   return `**${franchise} — Match Week ${matchWeek} ${label} Dump**`;
@@ -41,12 +54,23 @@ function competitive(player: {slot: string | null; skillGroup: string | null}): 
   return Boolean(player.slot && /^PLAYER[A-Z0-9]+$/i.test(player.slot.trim()) && teamDivision(player.skillGroup));
 }
 
-export async function buildDumpMessages(
-  env: Env,
-  franchise: string,
-  kind: DumpKind,
-  matchWeek: number,
-): Promise<string[]> {
+function splitDumpLines(lines: string[]): string[] {
+  const messages: string[] = [];
+  let current = "";
+  for (const line of lines) {
+    const candidate = current ? `${current}\n${line}` : line;
+    if (candidate.length > 1900 && current) {
+      messages.push(current);
+      current = line;
+    } else {
+      current = candidate;
+    }
+  }
+  if (current) messages.push(current);
+  return messages;
+}
+
+async function dumpPlayers(env: Env, franchise: string) {
   const snapshot = await getCurrentLeagueSnapshot(env);
   const players = (snapshot
     ? snapshotFranchisePlayers(snapshot, franchise)
@@ -59,19 +83,60 @@ export async function buildDumpMessages(
         slotLabel(a.slot).localeCompare(slotLabel(b.slot), "en-US", {numeric: true}) ||
         a.name.localeCompare(b.name);
     });
+  return {snapshot, players};
+}
 
+async function dumpUsages(
+  env: Env,
+  franchise: string,
+  snapshot: Awaited<ReturnType<typeof getCurrentLeagueSnapshot>>,
+) {
+  return snapshot
+    ? snapshotFranchiseRoleUsages(snapshot, franchise, CURRENT_MLE_SEASON)
+    : getFranchiseRoleUsagesForSeason(env, franchise, CURRENT_MLE_SEASON);
+}
+
+export async function buildDumpMessages(
+  env: Env,
+  franchise: string,
+  kind: DumpKind,
+  matchWeek: number,
+): Promise<string[]> {
+  const {snapshot, players} = await dumpPlayers(env, franchise);
   const lines = [title(franchise, matchWeek, kind), ""];
 
   if (kind === "eligibility") {
-    const weekStart = currentLeagueWeekStart();
+    const weekStart = s20NewWeekDate(matchWeek);
+    if (!weekStart) throw new Error(`Match Week ${matchWeek} does not exist in the Season 20 schedule.`);
+
+    const [rules, events] = await Promise.all([
+      getLeagueEligibilityRules(env),
+      getEligibilityEvents(env),
+    ]);
+    const throughDate = easternCalendarDate();
+
     for (const division of DIVISIONS) {
       const roster = players.filter(player => teamDivision(player.skillGroup) === division);
       if (roster.length === 0) continue;
+      const rule = rules.find(value =>
+        value.leagueCode.trim().toLocaleUpperCase("en-US") === division,
+      ) ?? null;
+
       lines.push(`**${DIVISION_NAMES[division]}**`);
       for (const player of roster) {
-        const status = isEligibleForWeek(player.eligibleThrough, weekStart) ? "✅" : "⚠️";
+        const playerEvents = events.filter(event => event.playerId === player.sprocketPlayerId);
+        const historical = rule
+          ? eligibilityReachedDuringWeek(playerEvents, rule.requirement, weekStart, throughDate)
+          : null;
+        const eligible = historical?.eligible ?? isEligibleForWeek(player.eligibleThrough, weekStart);
+        const detail = historical
+          ? historical.eligible && historical.firstEligibleDate
+            ? `eligible during week · first reached ${shortDate(historical.firstEligibleDate)}`
+            : `not eligible during ${shortDate(weekStart)} Match Week`
+          : `eligible through ${player.eligibleThrough ?? "—"}`;
+
         lines.push(
-          `${status} ${slotLabel(player.slot)} · ${player.name} · ${player.currentScrimPoints} SP · eligible through ${player.eligibleThrough ?? "—"}`,
+          `${eligible ? "✅" : "⚠️"} ${slotLabel(player.slot)} · ${player.name} · ${detail} · current ${player.currentScrimPoints} SP`,
         );
       }
       lines.push("");
@@ -94,9 +159,7 @@ export async function buildDumpMessages(
       lines.push("");
     }
   } else {
-    const usages = snapshot
-      ? snapshotFranchiseRoleUsages(snapshot, franchise, CURRENT_MLE_SEASON)
-      : await getFranchiseRoleUsagesForSeason(env, franchise, CURRENT_MLE_SEASON);
+    const usages = await dumpUsages(env, franchise, snapshot);
     for (const division of DIVISIONS) {
       const roster = players.filter(player => teamDivision(player.skillGroup) === division);
       const bySlot = new Map(roster.map(player => [roleKey(player.slot), player]));
@@ -131,18 +194,74 @@ export async function buildDumpMessages(
     }
   }
 
-  // Discord messages cap at 2000 chars. Split only at line boundaries.
-  const messages: string[] = [];
-  let current = "";
-  for (const line of lines) {
-    const candidate = current ? `${current}\n${line}` : line;
-    if (candidate.length > 1900 && current) {
-      messages.push(current);
-      current = line;
-    } else {
-      current = candidate;
+  return splitDumpLines(lines);
+}
+
+export async function buildPlayoffUsageMessages(
+  env: Env,
+  franchise: string,
+  matchWeek: number,
+): Promise<string[]> {
+  const {snapshot, players} = await dumpPlayers(env, franchise);
+  const usages = await dumpUsages(env, franchise, snapshot);
+  const remainingWeeks = Array.from(
+    {length: Math.max(0, 11 - matchWeek)},
+    (_, index) => matchWeek + index,
+  );
+
+  const lines = [
+    `**${franchise} — Match Week ${matchWeek} Playoff Usage Report**`,
+    "",
+    "A team must retain enough slot usage to field valid lineups through Match Week 10.",
+    `Remaining schedule: ${remainingWeeks.length > 0 ? `MW ${remainingWeeks.join(", ")}` : "complete"}.`,
+    "",
+  ];
+
+  for (const division of DIVISIONS) {
+    const roster = players.filter(player => teamDivision(player.skillGroup) === division);
+    if (roster.length === 0) continue;
+    const rows = usages.filter(usage => teamDivision(usage.league) === division);
+    if (rows.length === 0) {
+      lines.push(`⚠️ **${DIVISION_NAMES[division]}** — awaiting usage data`, "");
+      continue;
     }
+
+    const slotUsage = buildSlotUsagePlayers(division, roster, rows);
+    const assessment = assessPlayoffUsage(
+      slotUsage.map(value => ({
+        slot: value.slot,
+        name: value.player.name,
+        doublesRemaining: value.doublesRemaining,
+        standardRemaining: value.standardRemaining,
+        combinedRemaining: value.combinedRemaining,
+      })),
+      remainingWeeks,
+    );
+    const icon = assessment.canFinish ? "✅" : "⚠️";
+    const label = assessment.canFinish ? "On track" : "At risk";
+    lines.push(
+      `${icon} **${DIVISION_NAMES[division]} — ${label}**`,
+      `Required through MW10: 2s **${assessment.requiredDoubles}** · 3s **${assessment.requiredStandard}** · combined **${assessment.requiredCombined}**`,
+      `Available capacity: 2s **${assessment.doublesCapacity}** · 3s **${assessment.standardCapacity}** · combined **${assessment.combinedCapacity}**`,
+    );
+    for (const value of slotUsage) {
+      lines.push(
+        `${value.slot} · ${value.player.name} · 2s ${value.doublesRemaining} left · 3s ${value.standardRemaining} left · total ${value.combinedRemaining} left`,
+      );
+    }
+    lines.push("");
   }
-  if (current) messages.push(current);
-  return messages;
+
+  return splitDumpLines(lines);
+}
+
+export async function buildReportMessages(
+  env: Env,
+  franchise: string,
+  kind: ReportKind,
+  matchWeek: number,
+): Promise<string[]> {
+  return kind === "playoff-usage"
+    ? buildPlayoffUsageMessages(env, franchise, matchWeek)
+    : buildDumpMessages(env, franchise, kind, matchWeek);
 }

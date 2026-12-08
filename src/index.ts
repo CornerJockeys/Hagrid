@@ -5,6 +5,7 @@ import {handleFaCommand, handleFaComponent} from "./commands/pool";
 import {handlePlayerAutocomplete, handlePlayerCommand} from "./commands/player";
 import {handleNcpCommand, handleNcpComponent, handleNcpDummyCommand, handleNcpRemoveCommand} from "./commands/ncp";
 import {handleReplayCommand} from "./commands/replay";
+import {handleReportCommand} from "./commands/report";
 import {handleRulebookWatchCommand} from "./commands/rulebook-watch";
 import {handleRemindCommand, handleRemindComponent, handleRemindDummyCommand, handleRemindModal} from "./commands/remind";
 import {handleRemindersCommand} from "./commands/reminders";
@@ -106,6 +107,8 @@ async function handleInteraction(
         return await handlePlayerCommand(interaction, env, ctx);
       case "replay":
         return await handleReplayCommand(interaction, env, ctx);
+      case "report":
+        return await handleReportCommand(interaction, env, ctx);
       case "rulebookwatch":
         return await handleRulebookWatchCommand(interaction, env);
       case "remind":

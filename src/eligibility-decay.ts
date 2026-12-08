@@ -61,6 +61,51 @@ function pointsOnDate(events: EligibilityEvent[], date: string): number {
   return total;
 }
 
+export interface EligibilityWeekResult {
+  eligible: boolean;
+  firstEligibleDate: string | null;
+  pointsAtFirstEligibility: number | null;
+}
+
+export function eligibilityReachedDuringWeek(
+  events: EligibilityEvent[],
+  requirement: number,
+  weekStart: string,
+  throughDate = easternCalendarDate(),
+): EligibilityWeekResult {
+  if (!Number.isFinite(requirement) || requirement < 0) {
+    throw new Error("Eligibility requirement must be a non-negative number.");
+  }
+  const monday = mondayOf(weekStart);
+  if (!monday || monday !== weekStart) {
+    throw new Error("weekStart must be a Monday in YYYY-MM-DD format.");
+  }
+  if (throughDate < weekStart) {
+    return {eligible: false, firstEligibleDate: null, pointsAtFirstEligibility: null};
+  }
+
+  const weekEnd = addDays(weekStart, 6);
+  if (!weekEnd) throw new Error("A valid weekStart is required.");
+  const lastDate = throughDate < weekEnd ? throughDate : weekEnd;
+
+  let cursor = weekStart;
+  while (cursor <= lastDate) {
+    const points = pointsOnDate(events, cursor);
+    if (points >= requirement) {
+      return {
+        eligible: true,
+        firstEligibleDate: cursor,
+        pointsAtFirstEligibility: points,
+      };
+    }
+    const next = addDays(cursor, 1);
+    if (!next) break;
+    cursor = next;
+  }
+
+  return {eligible: false, firstEligibleDate: null, pointsAtFirstEligibility: null};
+}
+
 export function buildEligibilityDecay(
   events: EligibilityEvent[],
   requirement: number,
