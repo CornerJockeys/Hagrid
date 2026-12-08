@@ -108,17 +108,17 @@ const commands = [
   },
   {
     name: "ncp",
-    description: "Submit a franchise NCP for AGM+ approval (Captain+).",
+    description: "Record processed NCP rounds for AGM+ approval (Captain+).",
     type: 1,
   },
   {
     name: "ncpdummy",
-    description: "Preview the NCP workflow without saving anything (Captain+).",
+    description: "Preview processed NCP round tracking without saving (Captain+).",
     type: 1,
   },
   {
     name: "ncpremove",
-    description: "Void an approved NCP playoff-participation record (AGM+).",
+    description: "Void approved processed NCP round exclusions (AGM+).",
     type: 1,
   },
   {
@@ -272,7 +272,7 @@ const commands = [
       {
         type: 1,
         name: "dump",
-        description: "Simulate a weekly eligibility, salary, or usage dump in this channel.",
+        description: "Simulate eligibility, salary, usage, or playoff-usage reports.",
       },
     ],
   },
