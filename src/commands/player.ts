@@ -19,7 +19,6 @@ import {
   usagePolicyForDivision,
 } from "../league/view";
 import {CURRENT_MLE_SEASON, SCRIM_STATS_START_DATE} from "../season-policy";
-import {applyNcpToLeagueUsage} from "../ncp/usage";
 import {
   aggregateMatchStatLines,
   getScheduleMatches,
@@ -232,12 +231,7 @@ async function fetchAndRespond(
             player.franchise_name,
             CURRENT_MLE_SEASON,
           )).map(leagueUsageFromSource);
-      const usages = await applyNcpToLeagueUsage(
-        env.DB,
-        player.franchise_name,
-        CURRENT_MLE_SEASON,
-        baseUsages,
-      );
+      const usages = baseUsages;
       if (usages.length === 0) {
         lines.push(`Usage: awaiting S${CURRENT_MLE_SEASON} data.`);
       } else {
