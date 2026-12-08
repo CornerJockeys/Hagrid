@@ -84,7 +84,13 @@ function timeSlots(
   resolution: number,
 ): number[] | null {
   const normalized = expression.trim().toLocaleLowerCase("en-US");
-  if (normalized === "open" || normalized === "free" || normalized === "available") {
+  if (normalized === "open") {
+    const values: number[] = [];
+    const openStartMinute = Math.max(startMinute, 17 * 60);
+    for (let minute = openStartMinute; minute < endMinute; minute += resolution) values.push(minute);
+    return values;
+  }
+  if (normalized === "free" || normalized === "available") {
     const values: number[] = [];
     for (let minute = startMinute; minute < endMinute; minute += resolution) values.push(minute);
     return values;
