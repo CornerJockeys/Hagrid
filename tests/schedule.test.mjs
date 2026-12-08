@@ -43,6 +43,9 @@ test("S20 New Week dates map to the correct match weeks and skip byes", () => {
   assert.equal(s20MatchWeekForNewWeekDate("2026-11-02"), 2);
   assert.equal(s20MatchWeekForNewWeekDate("2026-11-23"), null);
   assert.equal(s20MatchWeekForNewWeekDate("2026-11-30"), 5);
+  assert.equal(s20MatchWeekForNewWeekDate("2026-12-07"), 6);
+  assert.equal(s20MatchWeekForNewWeekDate("2026-12-21"), null);
+  assert.equal(s20MatchWeekForNewWeekDate("2026-12-28"), null);
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-04"), 8);
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-11"), 9);
   assert.equal(s20MatchWeekForNewWeekDate("2027-01-18"), 10);
