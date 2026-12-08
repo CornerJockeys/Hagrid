@@ -63,7 +63,7 @@ The franchise sync imports the configured franchise's Rocket League roster, slot
 /test dump
 ```
 
-`/ncp` is available to current franchise Captain+ staff. Captains are limited to their Discord-linked division; AGM/GM/FM staff can manage all configured-franchise divisions. A submission selects Doubles or Standard and exactly 2 or 3 current roster players respectively, then posts a **pending** request to the configured NCP thread. An AGM/GM/FM must approve or reject it there before it affects slot usage. Approved NCPs consume one series use for each selected slot. `/ncpremove` is AGM+ only and can void an approved NCP when Hagrid's local adjustment should no longer be added (for example, when the official `role_usages` publication already includes the same series). Voiding preserves the original approval record and writes who corrected it and when; voided records no longer affect usage. The flow also records whether the franchise or opponent was at fault and whether the NCP covered one game or the full five-game series. Season 20 NCP playoff credit is conditional: games may count toward the 15-game requirement when the franchise was not at fault. Hagrid stores that context now but does not automatically credit playoff-participation games until the player/game participation tracker is wired. `/ncpdummy` previews the same Captain+ flow without saving, posting, or changing usage. The future Season 20 matches/fixtures adapter will add the live match picker and automated NCP/official-usage reconciliation to this flow.
+`/ncp` is available to current franchise Captain+ staff. Captains are limited to their Discord-linked division; AGM/GM/FM staff can manage all configured-franchise divisions. The flow records Doubles/Standard, one-game vs full-series scope, franchise fault, and the 2 or 3 roster players tied to the NCP, then posts a **pending** request for AGM+ review. **NCP records never modify slot usage**; the official `role_usages` publication already owns that calculation. Instead, approved not-at-fault NCP records contribute the corresponding 1 or 5 games to those players' Season 20 15-game playoff-participation tracker. At-fault NCPs are retained for audit but award no playoff-game credit. `/ncpremove` is AGM+ only and voids a local NCP participation record when it should no longer contribute credit (for example, if that same series was later uploaded and is already represented in the official player game rows). Voiding preserves the approval/audit history. `/ncpdummy` previews the same flow without saving or changing anything.
 
 `/test dump` safely simulates the weekly **Eligibility**, **Salary**, or **Usage** output (or all three) in the configured Season 20 threads. The tester chooses a Match Week label from 1–10; every dump title includes that Match Week number. Usage posts to thread `1555478962187018271`, Salary to `1555478919811964928`, and Eligibility to `1555478866716262420`. This simulates the real weekly Discord output while leaving scheduled state unchanged. Production dumps run at **1:30 PM Eastern** on Mondays that begin a real Match Week, skip bye weeks, and are idempotent. Eligibility and Salary begin with Match Week 1 and stop after the Jan. 4 lock snapshot; Usage begins Nov. 2 (after Match Week 1 has produced real usage) and continues through the Jan. 18 Match Week 10 check.
 
@@ -97,7 +97,7 @@ Sprocket's public schedule and Season 20 stat publications now provide the share
 
 Hagrid's **Stats** tab now opens on official Season 20 Match Stats. It aggregates the per-game rows by player and mode while preserving participation rather than assuming a player appeared in every game of a series. Clicking a player opens their individual 2s/3s series history with opponent, result, games actually played, GPI/OPI/DPI, score, and box-score totals. The Scrims toggle remains available for current scrim performance. The Discord `/player stats:Game` path uses the same official S20 source.
 
-The official `role_usages` publication remains the source of truth for slot usage. Team Overview surfaces roster capacity as **Slots** and adds **High Usage**: a player appears when they have **2 or fewer uses remaining in either 2s or 3s**, and the drill-down shows their 2s/3s/combined used, maximum, and remaining values.
+The official `role_usages` publication remains the sole source of truth for slot usage. Hagrid does not add local NCP records on top of it. Team Overview surfaces roster capacity as **Slots** and adds **High Usage**: a player appears when they have **2 or fewer uses remaining in either 2s or 3s**, and the drill-down shows their 2s/3s/combined used, maximum, and remaining values.
 
 Remaining shared match-data work:
 - **Playoff eligibility:** the S20 stat source now contains per-game participation, so Hagrid can eventually count the 15-game requirement accurately, including mid-series substitutions. The special NCP playoff-credit exception still needs to be reconciled with approved NCP records rather than inferred.
@@ -229,7 +229,8 @@ Each visible divisional card summarizes:
 
 - current-week eligibility and how many players need attention,
 - role usage once Season 20 usage reporting begins,
-- Team Salary, salary cap, and plain numeric cap space (including negative values),
+- Team Salary, salary cap, and plain numeric cap space (including negative values); selecting Team Salary shows each roster player's salary and which salaries count,
+- playoff participation progress toward the 15-game requirement, with official games and approved not-at-fault NCP credit separated,
 - current-week availability submissions and missing players.
 
 The Team Salary calculation uses the centralized Season 20 rules: top four salaries for FL/PL and top five for AL/CL/ML. Negative cap space is displayed as a normal negative number rather than as an automatic violation.
@@ -274,17 +275,19 @@ The team view uses those same submissions as a read-only scheduling heatmap.
 - missing submissions and unlinked Discord identities remain distinct,
 - only competitive roster slots participate in overlap counts.
 
-Players may view teammates' intentionally submitted team availability, but may only change their own submission.
+Players may view teammates' intentionally submitted team availability and may only change their own submission. Captain+ staff can additionally paste/type roster availability in plain text (for example `Thu 5-9`, `Friday open`, or `Sat/Sun 9-12`). Hagrid previews the parsed player/day ranges before saving and refuses ambiguous lines instead of guessing. Captain-entered entries are stored separately by Sprocket player ID, so unlinked roster players can still be represented; the newest player or Captain+ entry is what Team Availability displays.
 
 ### Scouting
 
 Hagrid ports the useful Scouting behavior into the backend and uses the Activity as the presentation layer. The HCPB Activity is staff/captain-only.
 
-The main board is intentionally a first-glance performance/value table with exactly these columns:
+The main board is intentionally a first-glance performance/value table with these columns:
 
 ```text
-Name | Status | Salary | Games | Eff/Sal | Win% | Sprocket | OPI | DPI
+Name | Status | Salary | Elig Pts | Games | Eff/Sal | Win% | Sprocket | OPI | DPI
 ```
+
+Eligibility points are the player's current active scrim points against the live league requirement and are also shown in the player detail view.
 
 Selecting a player opens the deeper detail view containing Temp, Bucket, Main Role, Alt Role, Score, Goals, Assists, Saves, Shots, SH%, Demos, sample flags, and role confidence.
 
