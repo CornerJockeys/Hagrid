@@ -35,14 +35,6 @@ function canUseDivision(interaction: DiscordInteraction, division: TeamDivision)
   return availableDivisions(interaction).includes(division);
 }
 
-interface NcpStoredPlayer {
-  sprocketPlayerId: string;
-  memberId: string | null;
-  discordId: string | null;
-  name: string;
-  slot: string;
-}
-
 interface NcpRecordRow {
   interaction_id: string;
   guild_id: string;
@@ -62,35 +54,6 @@ interface NcpRecordRow {
   match_id: string | null;
   match_label: string | null;
   round_ids_json: string;
-}
-
-function parseStoredSlots(record: NcpRecordRow): string[] {
-  try {
-    const value = JSON.parse(record.slots_json) as unknown;
-    if (!Array.isArray(value)) return [];
-    return value
-      .filter((slot): slot is string => typeof slot === "string" && slot.trim().length > 0)
-      .map(slot => slot.trim().replace(/^PLAYER/i, "").toLocaleUpperCase("en-US"));
-  } catch {
-    return [];
-  }
-}
-
-function parseStoredPlayers(record: NcpRecordRow): NcpStoredPlayer[] {
-  try {
-    const value = JSON.parse(record.players_json) as unknown;
-    if (!Array.isArray(value)) return [];
-    return value.filter((player): player is NcpStoredPlayer =>
-      Boolean(
-        player &&
-        typeof player === "object" &&
-        typeof (player as NcpStoredPlayer).name === "string" &&
-        typeof (player as NcpStoredPlayer).slot === "string",
-      ),
-    );
-  } catch {
-    return [];
-  }
 }
 
 function divisionComponents(
@@ -341,12 +304,11 @@ function ncpRemovalSelectComponents(
       min_values: 1,
       max_values: 1,
       options: records.slice(0, 25).map(record => {
-        const slots = parseStoredSlots(record);
-        const scope = record.ncp_game_count === 1 ? "1 game" : record.ncp_game_count === 5 ? "full series" : "historical";
+        const rounds = parsedRoundIds(record);
         return {
-          label: `${record.division} ${record.mode} · Slots ${slots.join("/") || "unknown"}`.slice(0, 100),
+          label: `${record.division} ${record.mode} · ${record.match_label ?? record.match_id ?? "historical"}`.slice(0, 100),
           value: record.interaction_id,
-          description: `${scope} · requested ${record.created_at}`.slice(0, 100),
+          description: `Rounds ${rounds.join("/") || "unknown"} · ${record.created_at}`.slice(0, 100),
         };
       }),
     }],
