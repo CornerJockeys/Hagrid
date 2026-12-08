@@ -194,7 +194,7 @@ const commands = [
   },
   {
     name: "report",
-    description: "Post an official Hagrid report on demand (AGM+).",
+    description: "Post a Hagrid report on demand.",
     type: 1,
     options: [
       ...["eligibility", "salary", "usage", "playoff-usage"].map(name => ({
@@ -202,16 +202,6 @@ const commands = [
         name,
         description: `Post the ${name === "playoff-usage" ? "playoff usage" : name} report.`,
         options: [
-          ...(name === "eligibility" ? [{
-            type: 4,
-            name: "match_week",
-            description: "Optional historical Match Week; defaults to the current Match Week.",
-            required: false,
-            choices: Array.from({length: 10}, (_, index) => ({
-              name: `Match Week ${index + 1}`,
-              value: index + 1,
-            })),
-          }] : []),
           {
             type: 3,
             name: "division",
