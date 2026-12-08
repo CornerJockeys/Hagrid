@@ -23,6 +23,17 @@ function division(option: DiscordCommandOption | null): TeamDivision | null {
   return raw === "FL" || raw === "AL" || raw === "CL" || raw === "ML" ? raw : null;
 }
 
+export function reportPostTarget(
+  division: TeamDivision | null,
+  channelId: string | undefined,
+  reportThreadId: string,
+): {kind: "channel" | "thread"; id: string} | null {
+  if (division) {
+    return channelId ? {kind: "channel", id: channelId} : null;
+  }
+  return {kind: "thread", id: reportThreadId};
+}
+
 async function postReport(
   interaction: DiscordInteraction,
   env: Env,
@@ -33,26 +44,23 @@ async function postReport(
 ): Promise<void> {
   try {
     const messages = await buildReportMessages(env, franchiseName, kind, week, division);
-    if (division) {
-      if (!interaction.channel_id) throw new Error("Discord did not provide the channel where the report command was run.");
-      for (const message of messages) {
-        await sendDiscordChannelMessage(env, interaction.channel_id, message);
-      }
-      await editOriginalInteraction(
-        interaction,
-        `✅ Posted the **${division} ${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} in this channel.`,
-      );
-      return;
-    }
-
     const threadId = dumpThreadId(kind);
+    const target = reportPostTarget(division, interaction.channel_id, threadId);
+    if (!target) throw new Error("Discord did not provide the channel where the division report command was run.");
+
     for (const message of messages) {
-      await sendDiscordThreadMessage(env, threadId, message);
+      if (target.kind === "channel") {
+        await sendDiscordChannelMessage(env, target.id, message);
+      } else {
+        await sendDiscordThreadMessage(env, target.id, message);
+      }
     }
 
     await editOriginalInteraction(
       interaction,
-      `✅ Posted the full **${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} to <#${threadId}>.`,
+      division
+        ? `✅ Posted the **${division} ${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} in this channel.`
+        : `✅ Posted the full **${kind === "playoff-usage" ? "Playoff Usage" : kind[0].toUpperCase() + kind.slice(1)}** report for Match Week ${week} to <#${threadId}>.`,
     );
   } catch (error) {
     console.error("Manual report failed", {kind, week, error});
