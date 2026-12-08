@@ -289,7 +289,7 @@ function playerReview(
     `NCP scope: **${scopeLabel}**`,
     `Fault: **${fault === "at_fault" ? "our franchise" : "opponent"}**`,
     "",
-    dummy ? "**Players charged (demo)**" : "**Players requested**",
+    dummy ? "**Players selected (demo)**" : "**Players selected**",
     ...players.map(player => `Slot ${slotLabel(player.slot)} — **${player.name}**`),
     "",
     "**Slot usage**",
@@ -334,7 +334,7 @@ function ncpRemovalConfirmComponents(userId: string, requestId: string): unknown
       {
         type: 2,
         style: 4,
-        label: "Remove NCP Usage",
+        label: "Void NCP Credit",
         custom_id: `ncp:remove:confirm:${userId}:${requestId}`,
       },
       {
@@ -354,7 +354,7 @@ function ncpRemovalReview(record: NcpRecordRow): string {
     `**Remove approved NCP — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
     `Scope: **${record.ncp_game_count === 1 ? "1 game" : record.ncp_game_count === 5 ? "full 5-game series" : "unknown historical scope"}**`,
-    `Slots currently charged: **${slots.length > 0 ? slots.join(", ") : "unknown"}**`,
+    `Stored slots: **${slots.length > 0 ? slots.join(", ") : "unknown"}**`,
     ...(players.length > 0 ? ["", "**Players**", ...players.map(player => `• Slot ${player.slot} — ${player.name}`)] : []),
     "",
     "Removing this record will stop Hagrid from applying its local NCP playoff-game credit to the listed players.",
@@ -365,7 +365,7 @@ function ncpRemovalReview(record: NcpRecordRow): string {
 function ncpVoidedAuditSummary(record: NcpRecordRow, actorId: string): string {
   const slots = parseStoredSlots(record);
   return [
-    `**NCP Usage Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
+    `**NCP Participation Correction — ${record.franchise_name} · ${record.division} · ${record.mode}**`,
     "",
     `Voided Hagrid's NCP participation record for slot${slots.length === 1 ? "" : "s"} **${slots.join(", ") || "unknown"}**.`,
     "The approved NCP record was retained for audit history and no longer contributes playoff-game credit.",
@@ -520,7 +520,7 @@ function pendingSummary(
     `NCP scope: **${gameCount === 1 ? "1 game" : "full 5-game series"}**`,
     `Fault: **${fault === "at_fault" ? "our franchise" : "opponent"}**`,
     "",
-    "**Players / slots requested**",
+    "**Players / slots selected**",
     ...players.map(player => `• Slot ${slotLabel(player.slot)} — ${player.name}`),
     "",
     "If approved: **No local slot usage is added.** Sprocket role_usages remains the usage source of truth.",
