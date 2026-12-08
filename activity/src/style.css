@@ -915,3 +915,51 @@ select:focus, input:focus { border-color: #7b838f; }
   gap: 10px;
   margin-top: 12px;
 }
+
+
+/* Team Availability management/copy filters */
+.copy-filter-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 6px 9px;
+  border: 1px solid #383d47;
+  border-radius: 8px;
+  background: #171a20;
+  color: #b8bdc5;
+  font-size: 11px;
+  cursor: pointer;
+}
+.copy-filter-toggle input {
+  margin: 0;
+  accent-color: currentColor;
+}
+.player-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 14px;
+}
+.danger-button {
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid #6d3438;
+  border-radius: 8px;
+  background: #32191c;
+  color: #f0b9bd;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+}
+.danger-button:hover,
+.danger-button:focus {
+  background: #452025;
+  outline: none;
+}
+.team-roster-table .prospect-name small {
+  display: block;
+  margin-top: 2px;
+  color: #8f96a1;
+  font-size: 9px;
+  font-weight: 600;
+}
