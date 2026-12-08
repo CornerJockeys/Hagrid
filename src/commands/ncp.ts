@@ -153,6 +153,201 @@ function modeComponents(userId: string, division: TeamDivision, dummy: boolean):
 
 
 
+function sameText(left: string, right: string): boolean {
+  return left.trim().localeCompare(right.trim(), "en-US", {sensitivity: "base"}) === 0;
+}
+
+function opponentForMatch(match: ScheduleMatch, franchise: string): string {
+  if (sameText(match.home, franchise)) return match.away;
+  if (sameText(match.away, franchise)) return match.home;
+  return "Unknown opponent";
+}
+
+function matchLabel(match: ScheduleMatch, franchise: string): string {
+  return `vs ${opponentForMatch(match, franchise)} · Match ${match.matchId}`;
+}
+
+function ncpMatches(
+  matches: readonly ScheduleMatch[],
+  games: readonly PlayerMatchGame[],
+  franchise: string,
+  division: TeamDivision,
+  mode: "2s" | "3s",
+): ScheduleMatch[] {
+  const playable = new Set(
+    games
+      .filter(game =>
+        sameText(game.teamName, franchise) &&
+        teamDivision(game.skillGroup) === division &&
+        game.mode === mode,
+      )
+      .map(game => game.matchId),
+  );
+
+  return matches
+    .filter(match =>
+      playable.has(match.matchId) &&
+      (sameText(match.home, franchise) || sameText(match.away, franchise)) &&
+      teamDivision(match.league) === division &&
+      match.mode === mode,
+    )
+    .sort((left, right) => {
+      const leftTime = Date.parse(left.scheduledTime ?? left.schedulingStartTime ?? "");
+      const rightTime = Date.parse(right.scheduledTime ?? right.schedulingStartTime ?? "");
+      if (Number.isFinite(leftTime) && Number.isFinite(rightTime) && leftTime !== rightTime) {
+        return rightTime - leftTime;
+      }
+      return Number(right.matchId) - Number(left.matchId);
+    });
+}
+
+function matchComponents(
+  userId: string,
+  kind: "dummy" | "submit",
+  division: TeamDivision,
+  mode: "2s" | "3s",
+  franchise: string,
+  matches: readonly ScheduleMatch[],
+): unknown[] {
+  return [{
+    type: 1,
+    components: [{
+      type: 3,
+      custom_id: `ncp:match:${userId}:${kind}:${division}:${mode}`,
+      placeholder: "Choose the processed NCP match",
+      min_values: 1,
+      max_values: 1,
+      options: matches.slice(0, 25).map(match => ({
+        label: matchLabel(match, franchise).slice(0, 100),
+        value: match.matchId,
+        description: (match.scheduledTime ?? match.schedulingStartTime ?? "Published S20 match").slice(0, 100),
+      })),
+    }],
+  }];
+}
+
+function roundIdsForMatch(
+  games: readonly PlayerMatchGame[],
+  franchise: string,
+  division: TeamDivision,
+  mode: "2s" | "3s",
+  matchId: string,
+): string[] {
+  return [...new Set(
+    games
+      .filter(game =>
+        game.matchId === matchId &&
+        sameText(game.teamName, franchise) &&
+        teamDivision(game.skillGroup) === division &&
+        game.mode === mode,
+      )
+      .map(game => game.roundId),
+  )].sort((left, right) => Number(left) - Number(right));
+}
+
+function roundPlayers(
+  games: readonly PlayerMatchGame[],
+  roster: readonly FranchisePlayer[],
+  franchise: string,
+  matchId: string,
+  roundId: string,
+): FranchisePlayer[] {
+  const memberIds = new Set(
+    games
+      .filter(game =>
+        game.matchId === matchId &&
+        game.roundId === roundId &&
+        sameText(game.teamName, franchise),
+      )
+      .map(game => game.memberId),
+  );
+  return roster.filter(player => Boolean(player.memberId && memberIds.has(player.memberId)));
+}
+
+function roundComponents(
+  userId: string,
+  kind: "dummy" | "submit",
+  division: TeamDivision,
+  mode: "2s" | "3s",
+  matchId: string,
+  roundIds: readonly string[],
+): unknown[] {
+  return [{
+    type: 1,
+    components: [{
+      type: 3,
+      custom_id: `ncp:rounds:${userId}:${kind}:${division}:${mode}:${matchId}`,
+      placeholder: "Choose every NCP'd game/round",
+      min_values: 1,
+      max_values: Math.min(25, roundIds.length),
+      options: roundIds.slice(0, 25).map((roundId, index) => ({
+        label: `Game ${index + 1} · Round ${roundId}`,
+        value: roundId,
+        description: "This exact Sprocket round will be excluded from playoff game counts",
+      })),
+    }],
+  }];
+}
+
+function processedConfirmationComponents(
+  userId: string,
+  kind: "dummy" | "submit",
+  division: TeamDivision,
+  mode: "2s" | "3s",
+  matchId: string,
+  roundIds: readonly string[],
+): unknown[] {
+  return [{
+    type: 1,
+    components: [
+      {
+        type: 2,
+        style: 3,
+        label: kind === "dummy" ? "Finish Demo" : "Confirm NCP Rounds",
+        custom_id: `ncp:confirm-rounds:${userId}:${kind}:${division}:${mode}:${matchId}:${roundIds.join(",")}`,
+      },
+      {type: 2, style: 4, label: "Cancel", custom_id: `ncp:cancel:${userId}`},
+    ],
+  }];
+}
+
+function processedNcpReview(
+  franchise: string,
+  division: TeamDivision,
+  mode: "2s" | "3s",
+  match: ScheduleMatch,
+  roundIds: readonly string[],
+  games: readonly PlayerMatchGame[],
+  roster: readonly FranchisePlayer[],
+  dummy: boolean,
+): string {
+  const lines = [
+    `**${dummy ? "[DUMMY] " : ""}Processed NCP Review — ${franchise} · ${division} · ${mode}**`,
+    "",
+    `Match: **${matchLabel(match, franchise)}**`,
+    `NCP rounds: **${roundIds.join(", ")}**`,
+    "",
+    "**Players Hagrid will exclude from the 15-game count**",
+  ];
+
+  for (const roundId of roundIds) {
+    const players = roundPlayers(games, roster, franchise, match.matchId, roundId);
+    lines.push(
+      `• Round ${roundId}: ${players.length > 0
+        ? players.map(player => `${player.name} (Slot ${slotLabel(player.slot)})`).join(", ")
+        : "player rows found in Sprocket stats but no current-roster name match"}`,
+    );
+  }
+
+  lines.push(
+    "",
+    "**Slot usage:** no local change; Sprocket role_usages remains authoritative.",
+    "**Playoff games:** these exact rounds are excluded from each player who appears in that Sprocket round.",
+  );
+  if (dummy) lines.push("", "_Dummy only — nothing is saved or posted._");
+  return lines.join("\n");
+}
+
 function faultComponents(
   userId: string,
   kind: "dummy" | "submit",
