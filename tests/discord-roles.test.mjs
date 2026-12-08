@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   DIVISION_ROLE_IDS,
+  REPORT_ROLE_ID,
   STAFF_ROLE_IDS,
   captainDivisions,
   hasAgmPlusRole,
@@ -10,12 +11,14 @@ import {
   hasCaptainRole,
   hasCaptainPlusRole,
   hasGmFmRole,
+  hasReportAccessRole,
   isCaptainForDivision,
   hasAnyStaffRoleIds,
   hasAgmPlusRoleIds,
   hasCaptainRoleIds,
   hasCaptainPlusRoleIds,
   hasGmFmRoleIds,
+  hasReportAccessRoleIds,
   captainDivisionsFromRoleIds,
 } from "../src/discord-roles.ts";
 
@@ -91,4 +94,26 @@ test("Rulebook Watch controls are restricted to GM and FM", () => {
   assert.equal(hasGmFmRole(interaction([STAFF_ROLE_IDS.AGM])), false);
   assert.equal(hasGmFmRole(interaction([STAFF_ROLE_IDS.RL_CAPTAIN])), false);
   assert.equal(hasGmFmRoleIds([STAFF_ROLE_IDS.AGM]), false);
+});
+
+
+test("report role grants report access without granting AGM or staff permissions", () => {
+  const value = interaction([REPORT_ROLE_ID]);
+  assert.equal(hasReportAccessRole(value), true);
+  assert.equal(hasReportAccessRoleIds([REPORT_ROLE_ID]), true);
+  assert.equal(hasAgmPlusRole(value), false);
+  assert.equal(hasAnyStaffRole(value), false);
+  assert.equal(hasCaptainPlusRole(value), false);
+});
+
+test("AGM+ roles retain report access", () => {
+  for (const roleId of [STAFF_ROLE_IDS.FM, STAFF_ROLE_IDS.GM, STAFF_ROLE_IDS.AGM]) {
+    assert.equal(hasReportAccessRole(interaction([roleId])), true);
+    assert.equal(hasReportAccessRoleIds([roleId]), true);
+  }
+});
+
+test("unrelated roles do not grant report access", () => {
+  assert.equal(hasReportAccessRole(interaction(["123456789012345678"])), false);
+  assert.equal(hasReportAccessRoleIds(["123456789012345678"]), false);
 });
