@@ -439,6 +439,7 @@ export function mountTeamOverviewPanel(
     panel.querySelectorAll<HTMLElement>("[data-team-page-panel]").forEach(section => {
       section.classList.toggle("hidden", section.dataset.teamPagePanel !== page);
     });
+    if (page === "overview") void load();
     if (page === "eligibility") mountEligibility();
     if (page === "availability") {
       mountAvailability();
@@ -483,10 +484,9 @@ export function mountTeamOverviewPanel(
               <span>Eligibility</span>
               <strong>${escapeHtml(eligibilityText)}</strong>
             </div>
-            <div class="overview-player-fact">
+            <div class="overview-player-fact overview-player-salary">
               <span>Salary</span>
               <strong>${salary?.salary === null || salary?.salary === undefined ? "—" : number(salary.salary)}</strong>
-              <small>${salary?.counted ? "Counts toward team salary" : "Not counted in team salary"}</small>
             </div>
           </div>`;
       }).join("");

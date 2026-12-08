@@ -963,3 +963,9 @@ select:focus, input:focus { border-color: #7b838f; }
   font-size: 9px;
   font-weight: 600;
 }
+
+
+/* Keep compact roster salary values clean at the card edge. */
+.overview-player-salary strong {
+  white-space: nowrap;
+}
