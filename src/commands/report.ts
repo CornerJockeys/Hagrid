@@ -1,6 +1,6 @@
 import {getCachedGuildConfig} from "../config-cache";
 import {discordDeferred, discordMessage, editOriginalInteraction, sendDiscordChannelMessage, sendDiscordThreadMessage} from "../discord";
-import {hasAgmPlusRole} from "../discord-roles";
+import {hasReportAccessRole} from "../discord-roles";
 import {dumpThreadId} from "../dumps/config";
 import {buildReportMessages, type ReportKind} from "../dumps/format";
 import {reportPostTarget, type ReportDivision} from "../dumps/report-scope";
@@ -14,12 +14,6 @@ function subcommand(interaction: DiscordInteraction): DiscordCommandOption | nul
   return interaction.data?.options?.find(option => option.type === 1) ?? null;
 }
 
-function matchWeek(option: DiscordCommandOption | null): number | null {
-  const raw = option?.options?.find(value => value.name === "match_week")?.value;
-  const value = typeof raw === "number" ? raw : typeof raw === "string" ? Number(raw) : NaN;
-  return Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
-}
-
 function division(option: DiscordCommandOption | null): ReportDivision | null {
   const raw = option?.options?.find(value => value.name === "division")?.value;
   return raw === "FL" || raw === "AL" || raw === "CL" || raw === "ML" ? raw : null;
@@ -30,17 +24,14 @@ async function postReport(
   env: Env,
   guildId: string,
   kind: ReportKind,
-  requestedWeek: number | null,
   division: ReportDivision | null,
 ): Promise<void> {
-  const week = requestedWeek ?? s20MatchWeekForNewWeekDate(currentLeagueWeekStart());
+  const week = s20MatchWeekForNewWeekDate(currentLeagueWeekStart());
   if (!week) {
     try {
       await editOriginalInteraction(
         interaction,
-        kind === "eligibility"
-          ? "There is no active Season 20 Match Week this Eastern league week. For a historical Eligibility report, choose a Match Week explicitly."
-          : "There is no active Season 20 Match Week this Eastern league week. Current Salary/Usage reports are not labeled as a previous or future Match Week during bye weeks.",
+        "There is no active Season 20 Match Week this Eastern league week. Reports are not labeled as a previous or future Match Week during bye weeks.",
       );
     } catch (responseError) {
       console.error("Failed to report inactive Match Week to Discord", responseError);
@@ -96,8 +87,8 @@ export async function handleReportCommand(
   if (!interaction.guild_id) {
     return discordMessage("Reports can only be run inside a Discord server.");
   }
-  if (!hasAgmPlusRole(interaction)) {
-    return discordMessage("Only AGM, GM, or FM staff can post official reports.");
+  if (!hasReportAccessRole(interaction)) {
+    return discordMessage("You do not have permission to post Hagrid reports.");
   }
 
   const selected = subcommand(interaction);
@@ -105,17 +96,12 @@ export async function handleReportCommand(
   if (!kind || !REPORT_KINDS.has(kind)) {
     return discordMessage("Choose Eligibility, Salary, Usage, or Playoff Usage.");
   }
-  const requestedWeek = kind === "eligibility" ? matchWeek(selected) : null;
-  const rawWeek = selected?.options?.find(value => value.name === "match_week")?.value;
-  if (kind === "eligibility" && rawWeek !== undefined && requestedWeek === null) {
-    return discordMessage("Choose a valid Match Week from 1–10.");
-  }
   const selectedDivision = division(selected);
 
   if (!interaction.application_id || !interaction.token) {
     return discordMessage("This Discord interaction cannot be deferred safely. Please try again.");
   }
 
-  ctx.waitUntil(postReport(interaction, env, interaction.guild_id, kind, requestedWeek, selectedDivision));
+  ctx.waitUntil(postReport(interaction, env, interaction.guild_id, kind, selectedDivision));
   return discordDeferred();
 }
