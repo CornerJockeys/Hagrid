@@ -30,6 +30,25 @@ interface HighUsagePlayer {
   combined: UsageBand;
 }
 
+interface SalaryPlayer {
+  sprocket_player_id: string;
+  name: string;
+  slot: string;
+  salary: number | null;
+  counted: boolean;
+}
+
+interface PlayoffPlayer {
+  sprocket_player_id: string;
+  name: string;
+  slot: string;
+  official_games: number;
+  ncp_credit_games: number;
+  credited_games: number;
+  remaining: number;
+  eligible: boolean;
+}
+
 interface TeamOverviewRow {
   division: Division;
   roster_count: number;
@@ -44,6 +63,13 @@ interface TeamOverviewRow {
     cap_space: number;
     counted_players: number;
     salary_player_limit: number;
+    players: SalaryPlayer[];
+  };
+  playoff_participation: {
+    requirement: number;
+    eligible: number;
+    roster: number;
+    players: PlayoffPlayer[];
   };
   slots: {
     filled: number;
@@ -213,6 +239,100 @@ export function mountTeamOverviewPanel(
     });
   };
 
+  const openSalary = (team: TeamOverviewRow): void => {
+    const rows = [...team.salary.players]
+      .sort((left, right) =>
+        Number(right.counted) - Number(left.counted) ||
+        (right.salary ?? Number.NEGATIVE_INFINITY) - (left.salary ?? Number.NEGATIVE_INFINITY) ||
+        left.slot.localeCompare(right.slot, "en-US", {numeric: true}),
+      )
+      .map(player => `
+        <div class="usage-detail-player">
+          <div class="usage-detail-player-heading">
+            <strong>${escapeHtml(player.name)}</strong>
+            <span>Slot ${escapeHtml(player.slot)}${player.counted ? " · Counted" : ""}</span>
+          </div>
+          <div class="detail-metric">
+            <span>Salary</span>
+            <strong>${player.salary === null ? "—" : number(player.salary)}</strong>
+          </div>
+        </div>`).join("");
+
+    modalRoot.innerHTML = `
+      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} salary detail">
+        <button class="modal-backdrop" data-close-high-usage aria-label="Close"></button>
+        <div class="prospect-modal-card usage-modal-card">
+          <div class="modal-heading">
+            <div>
+              <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
+              <h2>Team Salary</h2>
+              <p class="usage-modal-help">The highest ${team.salary.salary_player_limit} salaries count toward Team Salary.</p>
+            </div>
+            <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
+          </div>
+          <div class="detail-summary">
+            <div class="detail-metric"><span>Team Salary</span><strong>${number(team.salary.team_salary)} / ${number(team.salary.cap)}</strong></div>
+            <div class="detail-metric"><span>Cap Space</span><strong>${number(team.salary.cap_space)}</strong></div>
+          </div>
+          <div class="usage-detail-list">${rows}</div>
+        </div>
+      </div>`;
+    document.body.classList.add("modal-open");
+    modalRoot.querySelectorAll<HTMLElement>("[data-close-high-usage]").forEach(element => {
+      element.addEventListener("click", closeHighUsage);
+    });
+  };
+
+  const openPlayoffParticipation = (team: TeamOverviewRow): void => {
+    const rows = [...team.playoff_participation.players]
+      .sort((left, right) =>
+        Number(left.eligible) - Number(right.eligible) ||
+        left.credited_games - right.credited_games ||
+        left.slot.localeCompare(right.slot, "en-US", {numeric: true}),
+      )
+      .map(player => `
+        <div class="usage-detail-player${player.eligible ? "" : " high-usage-player"}">
+          <div class="usage-detail-player-heading">
+            <strong>${escapeHtml(player.name)}</strong>
+            <span>Slot ${escapeHtml(player.slot)} · ${player.eligible ? "Playoff eligible" : `${player.remaining} games needed`}</span>
+          </div>
+          <div class="usage-detail-grid">
+            <div class="detail-metric">
+              <span>Credited</span>
+              <strong>${player.credited_games}/${team.playoff_participation.requirement}</strong>
+            </div>
+            <div class="detail-metric">
+              <span>Official games</span>
+              <strong>${player.official_games}</strong>
+            </div>
+            <div class="detail-metric">
+              <span>NCP credit</span>
+              <strong>${player.ncp_credit_games}</strong>
+            </div>
+          </div>
+        </div>`).join("");
+
+    modalRoot.innerHTML = `
+      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} playoff participation">
+        <button class="modal-backdrop" data-close-high-usage aria-label="Close"></button>
+        <div class="prospect-modal-card usage-modal-card">
+          <div class="modal-heading">
+            <div>
+              <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
+              <h2>Playoff Games</h2>
+              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} credited regular-season games for this franchise. Approved not-at-fault NCP records can add game credit.</p>
+            </div>
+            <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
+          </div>
+          <div class="usage-detail-list">${rows}</div>
+        </div>
+      </div>`;
+    document.body.classList.add("modal-open");
+    modalRoot.querySelectorAll<HTMLElement>("[data-close-high-usage]").forEach(element => {
+      element.addEventListener("click", closeHighUsage);
+    });
+  };
+
   const mountEligibility = (): void => {
     if (eligibilityMounted) return;
     const teamRoot = panel.querySelector<HTMLElement>("#combined-team-eligibility");
@@ -327,11 +447,16 @@ export function mountTeamOverviewPanel(
               ${usageRows ? `<div class="overview-slot-usage-list">${usageRows}</div>` : ""}
               ${usageRows ? '<small class="usage-click-hint">Click for combined usage and remaining totals.</small>' : ""}
             </button>
-            <div>
+            <button data-open-salary="${team.division}">
               <span>Team Salary</span>
               <strong>${number(team.salary.team_salary)} / ${number(team.salary.cap)}</strong>
               <small>Cap space ${number(team.salary.cap_space)}</small>
-            </div>
+            </button>
+            <button data-open-playoff-games="${team.division}">
+              <span>Playoff Games</span>
+              <strong>${team.playoff_participation.eligible}/${team.playoff_participation.roster}</strong>
+              <small>${team.playoff_participation.requirement} games per player</small>
+            </button>
             <button data-open-team-page="availability">
               <span>Availability</span>
               <strong>${team.availability.submitted}/${team.availability.roster}</strong>
@@ -349,6 +474,20 @@ export function mountTeamOverviewPanel(
         const division = button.dataset.openHighUsage as Division | undefined;
         const team = overview?.teams.find(value => value.division === division);
         if (team) openHighUsage(team);
+      });
+    });
+    cards.querySelectorAll<HTMLButtonElement>("[data-open-salary]").forEach(button => {
+      button.addEventListener("click", () => {
+        const division = button.dataset.openSalary as Division | undefined;
+        const team = overview?.teams.find(value => value.division === division);
+        if (team) openSalary(team);
+      });
+    });
+    cards.querySelectorAll<HTMLButtonElement>("[data-open-playoff-games]").forEach(button => {
+      button.addEventListener("click", () => {
+        const division = button.dataset.openPlayoffGames as Division | undefined;
+        const team = overview?.teams.find(value => value.division === division);
+        if (team) openPlayoffParticipation(team);
       });
     });
   };

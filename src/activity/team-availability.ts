@@ -24,6 +24,13 @@ interface SubmissionRow {
   updated_at: string;
 }
 
+interface StaffSubmissionRow {
+  sprocket_player_id: string;
+  slots_json: string;
+  entered_by_discord_id: string;
+  updated_at: string;
+}
+
 const DIVISIONS = new Set<DivisionCode>(["FL", "AL", "CL", "ML", "PL"]);
 
 function parseDivision(request: Request): DivisionCode | null | Response {
@@ -42,6 +49,26 @@ function submission(row: SubmissionRow): AvailabilitySubmission | null {
     if (!slots) return null;
     return {
       discordUserId: row.discord_user_id,
+      sprocketPlayerId: null,
+      source: "player",
+      enteredByDiscordId: row.discord_user_id,
+      slots,
+      updatedAt: row.updated_at,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function staffSubmission(row: StaffSubmissionRow): AvailabilitySubmission | null {
+  try {
+    const slots = parseAvailabilitySlots(JSON.parse(row.slots_json));
+    if (!slots) return null;
+    return {
+      discordUserId: null,
+      sprocketPlayerId: row.sprocket_player_id,
+      source: "staff",
+      enteredByDiscordId: row.entered_by_discord_id,
       slots,
       updatedAt: row.updated_at,
     };
@@ -73,13 +100,18 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
     return Response.json({error: "That divisional team is outside your Activity access scope."}, {status: 403});
   }
 
-  const [rosterPlayers, submissionResult] = await Promise.all([
+  const [rosterPlayers, submissionResult, staffSubmissionResult] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
     env.DB.prepare(
       `SELECT discord_user_id, slots_json, updated_at
        FROM availability_submissions
        WHERE guild_id = ? AND week_start = ?`,
     ).bind(auth.guildId, weekStart).all<SubmissionRow>(),
+    env.DB.prepare(
+      `SELECT sprocket_player_id, slots_json, entered_by_discord_id, updated_at
+       FROM availability_staff_entries
+       WHERE guild_id = ? AND week_start = ?`,
+    ).bind(auth.guildId, weekStart).all<StaffSubmissionRow>(),
   ]);
 
   const roster: AvailabilityRosterPlayer[] = rosterPlayers
@@ -93,9 +125,10 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
       staffPosition: player.staffPosition,
     }))
     .filter(player => player.division !== null && visibleDivisions.some(value => value === player.division));
-  const submissions = submissionResult.results
-    .map(submission)
-    .filter((value): value is AvailabilitySubmission => value !== null);
+  const submissions = [
+    ...submissionResult.results.map(submission),
+    ...staffSubmissionResult.results.map(staffSubmission),
+  ].filter((value): value is AvailabilitySubmission => value !== null);
 
   const summary = aggregateTeamAvailability(
     roster,
@@ -120,6 +153,7 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
     week_start: weekStart,
     division: division ?? "all",
     can_copy_overlaps: access.captainPlus,
+    can_manage_availability: access.captainPlus,
     visible_divisions: visibleDivisions,
     window: {
       start_minute: AVAILABILITY_START_MINUTE,

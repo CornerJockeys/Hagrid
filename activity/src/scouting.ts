@@ -39,6 +39,9 @@ interface ScoutingRow {
   altRole: string;
   roleConfidence: string;
   flags: string;
+  eligibility_points: number | null;
+  eligibility_requirement: number | null;
+  eligibility_eligible: boolean | null;
 }
 
 interface ScoutingListResponse {
@@ -72,6 +75,11 @@ function salary(value: number | null): string {
 
 function percent(value: number | null): string {
   return value === null || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(1)}%`;
+}
+
+function eligibilityPoints(row: ScoutingRow): string {
+  if (row.eligibility_points === null || row.eligibility_requirement === null) return "—";
+  return `${number(row.eligibility_points, 0)}/${number(row.eligibility_requirement, 0)}`;
 }
 
 function freshness(value: string): string {
@@ -109,6 +117,7 @@ function resultTable(result: ScoutingListResponse): string {
       <td class="prospect-name"><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.league)} · ${escapeHtml(row.mode === "combined" ? "Combined" : row.mode)}</small></td>
       <td><span class="status-pill status-${row.status.toLocaleLowerCase("en-US")}">${escapeHtml(row.status)}</span></td>
       <td class="numeric">${salary(row.salary)}</td>
+      <td class="numeric">${eligibilityPoints(row)}</td>
       <td class="numeric">${row.games}</td>
       <td class="numeric">${number(row.effSalary)}</td>
       <td class="numeric">${percent(row.winPct)}</td>
@@ -125,7 +134,7 @@ function resultTable(result: ScoutingListResponse): string {
     <div class="prospect-table-scroll">
       <table class="prospect-table">
         <thead><tr>
-          <th>Name</th><th>Status</th><th>Salary</th><th>Games</th><th>Eff/Sal</th><th>Win%</th><th>Sprocket</th><th>OPI</th><th>DPI</th>
+          <th>Name</th><th>Status</th><th>Salary</th><th>Elig Pts</th><th>Games</th><th>Eff/Sal</th><th>Win%</th><th>Sprocket</th><th>OPI</th><th>DPI</th>
         </tr></thead>
         <tbody>${rows}</tbody>
       </table>
@@ -151,6 +160,9 @@ function playerDetail(player: ScoutingRow): string {
         </div>
         <div class="detail-summary">
           ${detailMetric("Salary", salary(player.salary))}
+          ${detailMetric("Eligibility Points", player.eligibility_points === null || player.eligibility_requirement === null
+            ? "—"
+            : `${eligibilityPoints(player)}${player.eligibility_eligible ? " · Eligible" : ""}`)}
           ${detailMetric("Games", String(player.games))}
           ${detailMetric("Eff/Sal", number(player.effSalary))}
           ${detailMetric("Win%", percent(player.winPct))}

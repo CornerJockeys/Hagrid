@@ -13,7 +13,10 @@ export interface AvailabilityRosterPlayer {
 }
 
 export interface AvailabilitySubmission {
-  discordUserId: string;
+  discordUserId: string | null;
+  sprocketPlayerId?: string | null;
+  source?: "player" | "staff";
+  enteredByDiscordId?: string | null;
   slots: AvailabilitySlot[];
   updatedAt: string;
 }
@@ -22,6 +25,8 @@ export interface TeamAvailabilityPlayer extends AvailabilityRosterPlayer {
   submitted: boolean;
   linked: boolean;
   updatedAt: string | null;
+  submissionSource: "player" | "staff" | null;
+  enteredByDiscordId: string | null;
   slots: AvailabilitySlot[];
 }
 
@@ -81,16 +86,37 @@ export function aggregateTeamAvailability(
       left.name.localeCompare(right.name),
     );
 
-  const submissionsByDiscord = new Map(submissions.map(value => [value.discordUserId, value]));
+  const submissionsByDiscord = new Map(
+    submissions
+      .filter(value => value.discordUserId)
+      .map(value => [value.discordUserId as string, value]),
+  );
+  const submissionsByPlayer = new Map(
+    submissions
+      .filter(value => value.sprocketPlayerId)
+      .map(value => [value.sprocketPlayerId as string, value]),
+  );
+
   const players: TeamAvailabilityPlayer[] = availableRoster.map(player => {
-    const submission = player.discordUserId
+    const personal = player.discordUserId
       ? submissionsByDiscord.get(player.discordUserId) ?? null
       : null;
+    const staff = submissionsByPlayer.get(player.sprocketPlayerId) ?? null;
+    const submission = !personal
+      ? staff
+      : !staff
+        ? personal
+        : Date.parse(staff.updatedAt) > Date.parse(personal.updatedAt)
+          ? staff
+          : personal;
+
     return {
       ...player,
       linked: Boolean(player.discordUserId),
       submitted: submission !== null,
       updatedAt: submission?.updatedAt ?? null,
+      submissionSource: submission?.source ?? (submission ? "player" : null),
+      enteredByDiscordId: submission?.enteredByDiscordId ?? null,
       slots: submission?.slots ?? [],
     };
   });
@@ -120,7 +146,7 @@ export function aggregateTeamAvailability(
     }
   }
 
-  const missing = players.filter(player => !player.submitted || !player.linked);
+  const missing = players.filter(player => !player.submitted);
   const divisions = [...new Set(
     roster
       .filter(isCompetitiveAvailabilityPlayer)

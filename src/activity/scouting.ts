@@ -1,3 +1,5 @@
+import {buildEligibilityDecay, easternCalendarDate, type EligibilityEvent} from "../eligibility-decay";
+import {getEligibilityEvents, getLeagueEligibilityRules, type LeagueEligibilityRule} from "../sprocket/eligibility-data";
 import type {Env} from "../types";
 import type {LeagueCode, ScoutingBucket} from "../scouting/calculate";
 import {ensureScoutingSnapshot} from "../scouting/refresh";
@@ -39,6 +41,50 @@ function cleanSearch(value: string | null): string | null {
   return cleaned ? cleaned.slice(0, 100) : null;
 }
 
+function eligibilityFields(
+  player: {sprocketPlayerId: string; league: string},
+  eventsByPlayer: Map<string, EligibilityEvent[]>,
+  rules: LeagueEligibilityRule[],
+  today: string,
+): {
+  eligibility_points: number | null;
+  eligibility_requirement: number | null;
+  eligibility_eligible: boolean | null;
+} {
+  const rule = rules.find(value =>
+    value.leagueCode.trim().toLocaleUpperCase("en-US") === player.league.trim().toLocaleUpperCase("en-US"),
+  ) ?? null;
+  if (!rule) {
+    return {
+      eligibility_points: null,
+      eligibility_requirement: null,
+      eligibility_eligible: null,
+    };
+  }
+
+  const decay = buildEligibilityDecay(
+    eventsByPlayer.get(player.sprocketPlayerId) ?? [],
+    rule.requirement,
+    today,
+  );
+  const current = decay.find(point => point.isToday) ?? null;
+  return {
+    eligibility_points: current?.points ?? 0,
+    eligibility_requirement: rule.requirement,
+    eligibility_eligible: current?.eligible ?? false,
+  };
+}
+
+function groupEligibilityEvents(events: EligibilityEvent[]): Map<string, EligibilityEvent[]> {
+  const grouped = new Map<string, EligibilityEvent[]>();
+  for (const event of events) {
+    const values = grouped.get(event.playerId) ?? [];
+    values.push(event);
+    grouped.set(event.playerId, values);
+  }
+  return grouped;
+}
+
 export async function getActivityScouting(request: Request, env: Env): Promise<Response> {
   const auth = await authenticateActivityRequest(request, env);
   if (isAuthResponse(auth)) return auth;
@@ -71,8 +117,26 @@ export async function getActivityScouting(request: Request, env: Env): Promise<R
     limit: limitRaw === null ? 25 : Math.max(1, Math.min(50, Math.floor(limitRaw))),
   };
 
-  const result = await queryScouting(env, filters);
-  return Response.json(result);
+  const [result, eligibilityEvents, eligibilityRules] = await Promise.all([
+    queryScouting(env, filters),
+    getEligibilityEvents(env).catch(error => {
+      console.error("Scouting eligibility events unavailable.", error);
+      return [] as EligibilityEvent[];
+    }),
+    getLeagueEligibilityRules(env).catch(error => {
+      console.error("Scouting eligibility rules unavailable.", error);
+      return [] as LeagueEligibilityRule[];
+    }),
+  ]);
+  const eventsByPlayer = groupEligibilityEvents(eligibilityEvents);
+  const today = easternCalendarDate();
+  return Response.json({
+    ...result,
+    rows: result.rows.map(player => ({
+      ...player,
+      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, today),
+    })),
+  });
 }
 
 export async function getActivityScoutingPlayer(request: Request, env: Env): Promise<Response> {
@@ -93,7 +157,23 @@ export async function getActivityScoutingPlayer(request: Request, env: Env): Pro
     return Response.json({error: "mode must be 2s, 3s, or combined."}, {status: 400});
   }
 
-  const player = await getScoutingPlayer(env, sprocketPlayerId, modeRaw as ScoutingViewMode);
+  const [player, eligibilityEvents, eligibilityRules] = await Promise.all([
+    getScoutingPlayer(env, sprocketPlayerId, modeRaw as ScoutingViewMode),
+    getEligibilityEvents(env, sprocketPlayerId).catch(error => {
+      console.error("Scouting player eligibility events unavailable.", error);
+      return [] as EligibilityEvent[];
+    }),
+    getLeagueEligibilityRules(env).catch(error => {
+      console.error("Scouting player eligibility rules unavailable.", error);
+      return [] as LeagueEligibilityRule[];
+    }),
+  ]);
   if (!player) return Response.json({error: "That prospect was not found in the current board."}, {status: 404});
-  return Response.json({player});
+  const eventsByPlayer = groupEligibilityEvents(eligibilityEvents);
+  return Response.json({
+    player: {
+      ...player,
+      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, easternCalendarDate()),
+    },
+  });
 }

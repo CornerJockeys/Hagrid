@@ -14,7 +14,6 @@ import {getEligibilityEvents, getLeagueEligibilityRules} from "../sprocket/eligi
 import {getFranchisePlayers, type FranchisePlayer} from "../sprocket/players";
 import {getFranchiseRoleUsagesForSeason, type RoleUsage} from "../sprocket/role-usages";
 import {CURRENT_MLE_SEASON, S20_ELIGIBILITY_SALARY_LOCK_DATE} from "../season-policy";
-import {applyNcpToRoleUsage} from "../ncp/usage";
 import type {DiscordInteraction, Env} from "../types";
 
 const DIVISIONS: TeamDivision[] = ["FL", "AL", "CL", "ML"];
@@ -48,10 +47,9 @@ async function currentFranchiseUsage(
   const cached = snapshot
     ? snapshotFranchiseRoleUsages(snapshot, franchiseName, CURRENT_MLE_SEASON)
     : [];
-  const base = cached.length > 0
+  return cached.length > 0
     ? cached
-    : await getFranchiseRoleUsagesForSeason(env, franchiseName, CURRENT_MLE_SEASON);
-  return applyNcpToRoleUsage(env.DB, franchiseName, CURRENT_MLE_SEASON, base);
+    : getFranchiseRoleUsagesForSeason(env, franchiseName, CURRENT_MLE_SEASON);
 }
 
 function invokerId(interaction: DiscordInteraction): string | null {

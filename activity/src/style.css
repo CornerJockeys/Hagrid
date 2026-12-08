@@ -827,3 +827,17 @@ select:focus, input:focus { border-color: #7b838f; }
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
 }
+
+
+.team-import-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.team-import-preview {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
