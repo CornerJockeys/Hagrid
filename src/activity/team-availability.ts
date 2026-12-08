@@ -220,7 +220,7 @@ export async function removeTeamPlayerAvailability(request: Request, env: Env): 
 
   const playerDivision = divisionCode(player.skillGroup);
   const visibleDivisions = activityVisibleDivisions(access, auth.roleIds);
-  if (!playerDivision || !visibleDivisions.includes(playerDivision)) {
+  if (!playerDivision || playerDivision === "PL" || !visibleDivisions.includes(playerDivision)) {
     return Response.json({error: "That player is outside your Activity access scope."}, {status: 403});
   }
 
