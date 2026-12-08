@@ -30,6 +30,15 @@ interface HighUsagePlayer {
   combined: UsageBand;
 }
 
+interface EligibilityPlayer {
+  sprocket_player_id: string;
+  name: string;
+  slot: string;
+  points: number;
+  requirement: number | null;
+  eligible: boolean;
+}
+
 interface SalaryPlayer {
   sprocket_player_id: string;
   name: string;
@@ -38,15 +47,20 @@ interface SalaryPlayer {
   counted: boolean;
 }
 
-interface PlayoffPlayer {
-  sprocket_player_id: string;
-  name: string;
-  slot: string;
+interface PlayoffModeGames {
   recorded_games: number;
   ncp_excluded_games: number;
   counted_games: number;
   remaining: number;
   eligible: boolean;
+}
+
+interface PlayoffPlayer {
+  sprocket_player_id: string;
+  name: string;
+  slot: string;
+  doubles: PlayoffModeGames;
+  standard: PlayoffModeGames;
 }
 
 interface PlayoffUsageSlot {
@@ -76,6 +90,7 @@ interface TeamOverviewRow {
   eligibility: {
     eligible: number;
     attention: number;
+    players: EligibilityPlayer[];
   };
   salary: {
     team_salary: number;
@@ -87,7 +102,8 @@ interface TeamOverviewRow {
   };
   playoff_participation: {
     requirement: number;
-    eligible: number;
+    doubles_eligible: number;
+    standard_eligible: number;
     roster: number;
     players: PlayoffPlayer[];
   };
@@ -142,10 +158,6 @@ function shortDate(value: string): string {
     day: "numeric",
     timeZone: "UTC",
   }).format(date);
-}
-
-function usageLine(label: string, value: UsageBand): string {
-  return `${label} ${value.used}/${value.limit} · ${value.remaining} left`;
 }
 
 export function mountTeamOverviewPanel(
@@ -205,61 +217,6 @@ export function mountTeamOverviewPanel(
     document.body.classList.remove("modal-open");
   };
 
-  const openHighUsage = (team: TeamOverviewRow): void => {
-    const status = !team.high_usage.active
-      ? `Usage tracking begins ${shortDate(team.high_usage.starts_on)}.`
-      : !team.high_usage.data_available
-        ? "Hagrid is awaiting current slot-usage data for this team."
-        : "";
-
-    const rows = team.high_usage.players.map(player => `
-      <div class="usage-detail-player${player.high_usage ? " high-usage-player" : ""}">
-        <div class="usage-detail-player-heading">
-          <strong>${escapeHtml(player.name)}</strong>
-          <span>Slot ${escapeHtml(player.slot)}${player.high_usage ? " · High Usage" : ""}</span>
-        </div>
-        <div class="usage-detail-grid">
-          <div class="detail-metric">
-            <span>2s</span>
-            <strong>${player.doubles.used}/${player.doubles.limit}</strong>
-            <small>${player.doubles.remaining} remaining</small>
-          </div>
-          <div class="detail-metric">
-            <span>3s</span>
-            <strong>${player.standard.used}/${player.standard.limit}</strong>
-            <small>${player.standard.remaining} remaining</small>
-          </div>
-          <div class="detail-metric">
-            <span>Combined</span>
-            <strong>${player.combined.used}/${player.combined.limit}</strong>
-            <small>${player.combined.remaining} remaining</small>
-          </div>
-        </div>
-      </div>`).join("");
-
-    modalRoot.innerHTML = `
-      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} high usage">
-        <button class="modal-backdrop" data-close-high-usage aria-label="Close"></button>
-        <div class="prospect-modal-card usage-modal-card">
-          <div class="modal-heading">
-            <div>
-              <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
-              <h2>Slot Usage</h2>
-              <p class="usage-modal-help">All occupied slots are listed. Players with two or fewer uses remaining in either 2s or 3s are moved to the top.</p>
-            </div>
-            <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
-          </div>
-          ${status
-            ? `<div class="notice-card"><p>${escapeHtml(status)}</p></div>`
-            : `<div class="usage-detail-list">${rows}</div>`}
-        </div>
-      </div>`;
-    document.body.classList.add("modal-open");
-    modalRoot.querySelectorAll<HTMLElement>("[data-close-high-usage]").forEach(element => {
-      element.addEventListener("click", closeHighUsage);
-    });
-  };
-
   const openSalary = (team: TeamOverviewRow): void => {
     const rows = [...team.salary.players]
       .sort((left, right) =>
@@ -307,31 +264,39 @@ export function mountTeamOverviewPanel(
   const openPlayoffParticipation = (team: TeamOverviewRow): void => {
     const rows = [...team.playoff_participation.players]
       .sort((left, right) =>
-        Number(left.eligible) - Number(right.eligible) ||
-        left.counted_games - right.counted_games ||
+        Number(left.doubles.eligible && left.standard.eligible) -
+          Number(right.doubles.eligible && right.standard.eligible) ||
+        Math.min(left.doubles.counted_games, left.standard.counted_games) -
+          Math.min(right.doubles.counted_games, right.standard.counted_games) ||
         left.slot.localeCompare(right.slot, "en-US", {numeric: true}),
       )
-      .map(player => `
-        <div class="usage-detail-player${player.eligible ? "" : " high-usage-player"}">
+      .map(player => {
+        const doublesState = player.doubles.eligible
+          ? "Eligible"
+          : `${player.doubles.remaining} needed`;
+        const standardState = player.standard.eligible
+          ? "Eligible"
+          : `${player.standard.remaining} needed`;
+        return `
+        <div class="usage-detail-player">
           <div class="usage-detail-player-heading">
             <strong>${escapeHtml(player.name)}</strong>
-            <span>Slot ${escapeHtml(player.slot)} · ${player.eligible ? "Playoff eligible" : `${player.remaining} games needed`}</span>
+            <span>Slot ${escapeHtml(player.slot)}</span>
           </div>
-          <div class="usage-detail-grid">
+          <div class="playoff-mode-grid">
             <div class="detail-metric">
-              <span>Counted games</span>
-              <strong>${player.counted_games}/${team.playoff_participation.requirement}</strong>
+              <span>2s</span>
+              <strong>${player.doubles.counted_games}/${team.playoff_participation.requirement}</strong>
+              <small>${doublesState} · ${player.doubles.recorded_games} recorded · ${player.doubles.ncp_excluded_games} NCP excluded</small>
             </div>
             <div class="detail-metric">
-              <span>Recorded games</span>
-              <strong>${player.recorded_games}</strong>
-            </div>
-            <div class="detail-metric">
-              <span>NCP excluded</span>
-              <strong>${player.ncp_excluded_games}</strong>
+              <span>3s</span>
+              <strong>${player.standard.counted_games}/${team.playoff_participation.requirement}</strong>
+              <small>${standardState} · ${player.standard.recorded_games} recorded · ${player.standard.ncp_excluded_games} NCP excluded</small>
             </div>
           </div>
-        </div>`).join("");
+        </div>`;
+      }).join("");
 
     modalRoot.innerHTML = `
       <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} playoff participation">
@@ -341,9 +306,13 @@ export function mountTeamOverviewPanel(
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
               <h2>Playoff Games</h2>
-              <p class="usage-modal-help">Players need ${team.playoff_participation.requirement} regular-season games actually played for this franchise. Processed NCP rounds are excluded from this game count even though they still count toward regular slot usage.</p>
+              <p class="usage-modal-help">2s and 3s playoff game eligibility are tracked separately. Players need ${team.playoff_participation.requirement} counted regular-season games in each mode. Processed NCP rounds are excluded from the mode they belong to.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
+          </div>
+          <div class="detail-summary">
+            <div class="detail-metric"><span>2s eligible</span><strong>${team.playoff_participation.doubles_eligible}/${team.playoff_participation.roster}</strong></div>
+            <div class="detail-metric"><span>3s eligible</span><strong>${team.playoff_participation.standard_eligible}/${team.playoff_participation.roster}</strong></div>
           </div>
           <div class="usage-detail-list">${rows}</div>
         </div>
@@ -357,7 +326,7 @@ export function mountTeamOverviewPanel(
   const openPlayoffUsage = (team: TeamOverviewRow): void => {
     const usage = team.playoff_usage;
     const status = !usage.active
-      ? "Usage tracking has not started yet."
+      ? `Usage tracking begins ${shortDate(team.high_usage.starts_on)}.`
       : !usage.data_available
         ? "Hagrid is awaiting current slot-usage data for this team."
         : usage.can_finish
@@ -372,28 +341,45 @@ export function mountTeamOverviewPanel(
       ? `MW ${usage.match_weeks.join(", ")}`
       : "Regular season complete";
 
-    const rows = usage.slots.map(player => `
-      <div class="usage-detail-player">
+    const rows = [...team.high_usage.players]
+      .sort((left, right) =>
+        Number(right.high_usage) - Number(left.high_usage) ||
+        left.slot.localeCompare(right.slot, "en-US", {numeric: true}),
+      )
+      .map(player => `
+      <div class="usage-detail-player${player.high_usage ? " high-usage-player" : ""}">
         <div class="usage-detail-player-heading">
           <strong>${escapeHtml(player.name)}</strong>
-          <span>Slot ${escapeHtml(player.slot)}</span>
+          <span>Slot ${escapeHtml(player.slot)}${player.high_usage ? " · High Usage" : ""}</span>
         </div>
         <div class="usage-detail-grid">
-          <div class="detail-metric"><span>2s left</span><strong>${player.doubles_remaining}</strong></div>
-          <div class="detail-metric"><span>3s left</span><strong>${player.standard_remaining}</strong></div>
-          <div class="detail-metric"><span>Combined left</span><strong>${player.combined_remaining}</strong></div>
+          <div class="detail-metric">
+            <span>2s</span>
+            <strong>${player.doubles.used}/${player.doubles.limit}</strong>
+            <small>${player.doubles.remaining} remaining</small>
+          </div>
+          <div class="detail-metric">
+            <span>3s</span>
+            <strong>${player.standard.used}/${player.standard.limit}</strong>
+            <small>${player.standard.remaining} remaining</small>
+          </div>
+          <div class="detail-metric">
+            <span>Combined</span>
+            <strong>${player.combined.used}/${player.combined.limit}</strong>
+            <small>${player.combined.remaining} remaining</small>
+          </div>
         </div>
       </div>`).join("");
 
     modalRoot.innerHTML = `
-      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} playoff usage">
+      <div class="prospect-modal" role="dialog" aria-modal="true" aria-label="${team.division} usage">
         <button class="modal-backdrop" data-close-high-usage aria-label="Close"></button>
         <div class="prospect-modal-card usage-modal-card">
           <div class="modal-heading">
             <div>
               <div class="eyebrow">${escapeHtml(overview?.franchise ?? "")} · ${team.division}</div>
               <h2>Usage</h2>
-              <p class="usage-modal-help">To remain playoff eligible, the team must be able to complete the regular season with a valid lineup. This uses Sprocket's official role usage totals, including processed NCP usage. Each remaining Match Week needs 2 slot uses in 2s and 3 in 3s.</p>
+              <p class="usage-modal-help">Regular slot usage comes from Sprocket role_usages, including processed NCP usage. The summary also checks whether enough 2s, 3s, and combined usage remains to complete Match Week 10 legally.</p>
             </div>
             <button class="icon-button" data-close-high-usage aria-label="Close">×</button>
           </div>
@@ -403,7 +389,9 @@ export function mountTeamOverviewPanel(
             <div class="detail-metric"><span>3s capacity</span><strong>${usage.capacity.standard ?? "—"} / ${usage.required.standard}</strong><small>available / required</small></div>
             <div class="detail-metric"><span>Combined</span><strong>${usage.capacity.combined ?? "—"} / ${usage.required.combined}</strong><small>available / required</small></div>
           </div>
-          <div class="usage-detail-list">${rows}</div>
+          ${usage.active && usage.data_available
+            ? `<div class="usage-detail-list">${rows}</div>`
+            : ""}
         </div>
       </div>`;
     document.body.classList.add("modal-open");
@@ -472,35 +460,45 @@ export function mountTeamOverviewPanel(
 
     cards.innerHTML = overview.teams.map(team => {
       const highUsagePlayers = team.high_usage.players.filter(player => player.high_usage);
-      const highUsageText = !team.high_usage.active
-        ? `Begins ${shortDate(team.high_usage.starts_on)}`
-        : !team.high_usage.data_available
-          ? "Awaiting usage data"
-          : highUsagePlayers.length === 0
-            ? "No players near mode limits"
-            : `${highUsagePlayers.length} player${highUsagePlayers.length === 1 ? "" : "s"} near a mode limit`;
-      const usageRows = team.high_usage.active && team.high_usage.data_available
-        ? team.high_usage.players.map(player => `
-            <div class="overview-slot-usage${player.high_usage ? " high" : ""}">
-              <div class="overview-slot-usage-heading">
-                <strong>Slot ${escapeHtml(player.slot)}</strong>
-                <span>${escapeHtml(player.name)}</span>
-              </div>
-              <div class="overview-slot-usage-modes">
-                <div class="overview-slot-usage-mode usage-2s">
-                  <span>2s</span>
-                  <strong>${player.doubles.used}/${player.doubles.limit}</strong>
-                </div>
-                <div class="overview-slot-usage-mode usage-3s">
-                  <span>3s</span>
-                  <strong>${player.standard.used}/${player.standard.limit}</strong>
-                </div>
-              </div>
-            </div>`).join("")
-        : "";
       const slotsText = team.slots.open === 0
         ? "Roster full"
         : `${team.slots.open} open slot${team.slots.open === 1 ? "" : "s"}`;
+      const salaryByPlayer = new Map(
+        team.salary.players.map(player => [player.sprocket_player_id, player]),
+      );
+      const rosterRows = team.eligibility.players.map(player => {
+        const salary = salaryByPlayer.get(player.sprocket_player_id);
+        const eligibilityText = player.requirement === null
+          ? (player.eligible ? "Eligible" : "Not eligible")
+          : player.eligible
+            ? `Eligible · ${number(player.points)}/${number(player.requirement)} SP`
+            : `${number(player.points)}/${number(player.requirement)} SP`;
+        return `
+          <div class="overview-player-row">
+            <div class="overview-player-name">
+              <strong>${escapeHtml(player.name)}</strong>
+              <span>Slot ${escapeHtml(player.slot)}</span>
+            </div>
+            <div class="overview-player-fact${player.eligible ? " good" : " attention"}">
+              <span>Eligibility</span>
+              <strong>${escapeHtml(eligibilityText)}</strong>
+            </div>
+            <div class="overview-player-fact">
+              <span>Salary</span>
+              <strong>${salary?.salary === null || salary?.salary === undefined ? "—" : number(salary.salary)}</strong>
+              <small>${salary?.counted ? "Counts toward team salary" : "Not counted in team salary"}</small>
+            </div>
+          </div>`;
+      }).join("");
+
+      const usageStatus = !team.playoff_usage.active || !team.playoff_usage.data_available
+        ? "—"
+        : team.playoff_usage.can_finish ? "On track" : "At risk";
+      const usageDetail = !team.high_usage.active
+        ? `Begins ${shortDate(team.high_usage.starts_on)}`
+        : !team.high_usage.data_available
+          ? "Awaiting usage data"
+          : `${highUsagePlayers.length} high usage · ${team.playoff_usage.remaining_weeks} week${team.playoff_usage.remaining_weeks === 1 ? "" : "s"} remaining`;
 
       return `
         <article class="team-overview-card">
@@ -519,13 +517,6 @@ export function mountTeamOverviewPanel(
               <strong>${team.slots.filled}/${team.slots.limit}</strong>
               <small>${escapeHtml(slotsText)}</small>
             </div>
-            <button class="team-high-usage" data-open-high-usage="${team.division}">
-              <span>High Usage</span>
-              <strong>${team.high_usage.active && team.high_usage.data_available ? highUsagePlayers.length : "—"}</strong>
-              <small>${escapeHtml(highUsageText)}</small>
-              ${usageRows ? `<div class="overview-slot-usage-list">${usageRows}</div>` : ""}
-              ${usageRows ? '<small class="usage-click-hint">Click for combined usage and remaining totals.</small>' : ""}
-            </button>
             <button data-open-salary="${team.division}">
               <span>Team Salary</span>
               <strong>${number(team.salary.team_salary)} / ${number(team.salary.cap)}</strong>
@@ -534,16 +525,12 @@ export function mountTeamOverviewPanel(
             <button data-open-playoff-games="${team.division}">
               <span>Playoff Games</span>
               <strong>See Team</strong>
-              <small>${team.playoff_participation.requirement} actual games per player</small>
+              <small>2s and 3s tracked separately</small>
             </button>
             <button data-open-playoff-usage="${team.division}">
               <span>Usage</span>
-              <strong>${!team.playoff_usage.active || !team.playoff_usage.data_available
-                ? "—"
-                : team.playoff_usage.can_finish ? "On track" : "At risk"}</strong>
-              <small>${team.playoff_usage.remaining_weeks === 0
-                ? "Regular season complete"
-                : `${team.playoff_usage.remaining_weeks} week${team.playoff_usage.remaining_weeks === 1 ? "" : "s"} remaining`}</small>
+              <strong>${usageStatus}</strong>
+              <small>${escapeHtml(usageDetail)}</small>
             </button>
             <button data-open-team-page="availability">
               <span>Availability</span>
@@ -551,18 +538,18 @@ export function mountTeamOverviewPanel(
               <small>${team.availability.missing === 0 ? "All submitted" : `${team.availability.missing} missing`}</small>
             </button>
           </div>
+          <div class="team-roster-snapshot">
+            <div class="team-roster-snapshot-heading">
+              <strong>Roster</strong>
+              <span>Eligibility · Salary</span>
+            </div>
+            <div class="overview-player-list">${rosterRows}</div>
+          </div>
         </article>`;
     }).join("");
 
     cards.querySelectorAll<HTMLButtonElement>("[data-open-team-page]").forEach(button => {
       button.addEventListener("click", () => switchPage(button.dataset.openTeamPage ?? "overview"));
-    });
-    cards.querySelectorAll<HTMLButtonElement>("[data-open-high-usage]").forEach(button => {
-      button.addEventListener("click", () => {
-        const division = button.dataset.openHighUsage as Division | undefined;
-        const team = overview?.teams.find(value => value.division === division);
-        if (team) openHighUsage(team);
-      });
     });
     cards.querySelectorAll<HTMLButtonElement>("[data-open-salary]").forEach(button => {
       button.addEventListener("click", () => {

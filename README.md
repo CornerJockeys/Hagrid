@@ -97,14 +97,14 @@ Sprocket's public schedule and Season 20 stat publications now provide the share
 
 Hagrid's **Stats** tab now opens on official Season 20 Match Stats. It aggregates the per-game rows by player and mode while preserving participation rather than assuming a player appeared in every game of a series. Clicking a player opens their individual 2s/3s series history with opponent, result, games actually played, GPI/OPI/DPI, score, and box-score totals. The Scrims toggle remains available for current scrim performance. The Discord `/player stats:Game` path uses the same official S20 source.
 
-The official `role_usages` publication remains the sole source of truth for slot usage and already includes processed NCP usage. Hagrid does not add local NCP usage on top of it. Team Overview surfaces roster capacity as **Slots** and adds **High Usage**: a player appears when they have **2 or fewer uses remaining in either 2s or 3s**, and the drill-down shows their 2s/3s/combined used, maximum, and remaining values.
+The official `role_usages` publication remains the sole source of truth for slot usage and already includes processed NCP usage. Hagrid does not add local NCP usage on top of it. Team Overview keeps the main card focused on roster health; detailed 2s/3s/combined usage is tucked into the **Usage** drill-down, where high-usage players are surfaced first.
 
 Remaining shared match-data work:
 - **Public NCP source:** Sprocket internally stores replay-level NCP state in MLEDB, but the current public datasets do not expose that flag. Hagrid therefore stores approved exact round IDs as a temporary source of processed-NCP exclusions.
 - **Standings validation/result context:** published `matches` can be used to cross-check standings and add result drill-down where useful.
 - **Usage reconciliation:** official per-game participation can be compared against published slot usage as a consistency check.
 
-The Activity tab order is **Team Overview → Standings → Schedule → Stats → Scouting → League Rulebook → Broadcast Rulebook**, with an additional **Admin** tab for GM/FM users. Team Overview contains its own **Overview / Eligibility / Availability** navigation. The Overview card shows **Slots** as filled/max roster capacity and a clickable **High Usage** area with player-level usage details.
+The Activity tab order is **Team Overview → Standings → Schedule → Stats → Scouting → League Rulebook → Broadcast Rulebook**, with an additional **Admin** tab for GM/FM users. Team Overview contains its own **Overview / Eligibility / Availability** navigation. Each Overview card shows a compact player roster snapshot with regular eligibility and salary; detailed slot usage is available from the **Usage** drill-down.
 
 ### Standings
 
@@ -228,8 +228,8 @@ Each visible divisional card summarizes:
 - current-week eligibility and how many players need attention,
 - role usage once Season 20 usage reporting begins,
 - Team Salary, salary cap, and plain numeric cap space (including negative values); selecting Team Salary shows each roster player's salary and which salaries count,
-- **Playoff Games** progress toward the 15 actual-game requirement, showing recorded games and exact processed-NCP rounds excluded,
-- a separate **Playoff Usage** status showing whether remaining slot usage (including processed NCP usage from Sprocket) can still field valid 2s/3s lineups through Match Week 10,
+- **Playoff Games** progress tracked separately for 2s and 3s, with a 15 counted-game target in each mode and exact processed-NCP rounds excluded from the mode they belong to,
+- **Usage** status showing whether remaining slot usage (including processed NCP usage from Sprocket) can still field valid 2s/3s lineups through Match Week 10; opening it also shows each player's actual 2s/3s/combined usage,
 - current-week availability submissions and missing players.
 
 The Team Salary calculation uses the centralized Season 20 rules: top four salaries for FL/PL and top five for AL/CL/ML. Negative cap space is displayed as a normal negative number rather than as an automatic violation.
