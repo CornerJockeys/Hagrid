@@ -295,7 +295,7 @@ export function mountTeamAvailabilityPanel(
     const unavailable: TeamPlayer[] = [];
     const missingPlayers: TeamPlayer[] = [];
     for (const player of data.players) {
-      if (!player.submitted || !player.linked) {
+      if (!player.submitted) {
         missingPlayers.push(player);
         continue;
       }
