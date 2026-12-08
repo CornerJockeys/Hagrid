@@ -274,7 +274,7 @@ The team view uses those same submissions as a read-only scheduling heatmap.
 - missing submissions and unlinked Discord identities remain distinct,
 - only competitive roster slots participate in overlap counts.
 
-Players may view teammates' intentionally submitted team availability and may only change their own submission. Captain+ staff can additionally paste/type roster availability in plain text (for example `Thu 5-9`, `Friday open`, or `Sat/Sun 9-12`). Hagrid previews the parsed player/day ranges before saving and refuses ambiguous lines instead of guessing. Captain-entered entries are stored separately by Sprocket player ID, so unlinked roster players can still be represented; the newest player or Captain+ entry is what Team Availability displays.
+Players may view teammates' intentionally submitted team availability and may only change their own submission. Captain+ staff can additionally paste/type roster availability in plain text (for example `Thu 5-9`, `Friday open`, or `Sat/Sun 9-12`). In this import flow, `open` means **5:00 PM-12:00 AM Eastern**; `free` and `available` continue to mean the full configured noon-midnight window. Hagrid previews the parsed player/day ranges before saving and refuses ambiguous lines instead of guessing. Captain-entered entries are stored separately by Sprocket player ID, so unlinked roster players can still be represented; the newest player or Captain+ entry is what Team Availability displays.
 
 ### Scouting
 
