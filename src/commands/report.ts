@@ -26,13 +26,19 @@ function division(option: DiscordCommandOption | null): ReportDivision | null {
 async function postReport(
   interaction: DiscordInteraction,
   env: Env,
-  franchiseName: string,
+  guildId: string,
   kind: ReportKind,
   week: number,
   division: ReportDivision | null,
 ): Promise<void> {
   try {
-    const messages = await buildReportMessages(env, franchiseName, kind, week, division);
+    const config = await getCachedGuildConfig(env, guildId);
+    if (!config) {
+      await editOriginalInteraction(interaction, "No franchise is configured for this Discord server.");
+      return;
+    }
+
+    const messages = await buildReportMessages(env, config.franchise_name, kind, week, division);
     const threadId = dumpThreadId(kind);
     const target = reportPostTarget(division, interaction.channel_id, threadId);
     if (!target) throw new Error("Discord did not provide the channel where the division report command was run.");
@@ -86,13 +92,10 @@ export async function handleReportCommand(
   if (!week) return discordMessage("Choose a valid Match Week from 1–10.");
   const selectedDivision = division(selected);
 
-  const config = await getCachedGuildConfig(env, interaction.guild_id);
-  if (!config) return discordMessage("No franchise is configured for this Discord server.");
-
   if (!interaction.application_id || !interaction.token) {
     return discordMessage("This Discord interaction cannot be deferred safely. Please try again.");
   }
 
-  ctx.waitUntil(postReport(interaction, env, config.franchise_name, kind, week, selectedDivision));
+  ctx.waitUntil(postReport(interaction, env, interaction.guild_id, kind, week, selectedDivision));
   return discordDeferred();
 }
