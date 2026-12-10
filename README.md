@@ -180,7 +180,7 @@ Protected/manual roles:
 - FM,
 - every unrelated Discord role.
 
-The hourly league snapshot refresh runs at **:20**. Roster-role reconciliation runs at **:30**, giving the source refresh time to finish before Discord roles are changed.
+The hourly league snapshot refresh runs at **:20**. Roster-role reconciliation runs at **:30**, giving the source refresh time to finish before Discord roles are changed. League refreshes are delta-written to D1: unchanged team, player, usage, and scrim-stat rows are left untouched, while the full current snapshot remains cached for reads. This avoids full-table delete/reinsert churn when only a subset of players scrim between hourly checks.
 
 Examples:
 - a newly signed player joins Discord, receives the baseline server-access role, then receives the correct division role once the player appears in the current roster snapshot,
