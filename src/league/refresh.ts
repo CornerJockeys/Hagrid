@@ -12,6 +12,7 @@ import {
   getAllLeagueScrimStats,
   getAllLeagueTeams,
   getAllLeagueUsage,
+  type LeaguePlayerRow,
 } from "./db";
 import type {RawScoutingLine} from "../scouting/calculate";
 import {teamDivision} from "./view";
@@ -43,7 +44,7 @@ export interface LeagueRefreshSummary {
 
 // Source timestamps are deliberately excluded. They describe freshness, not a
 // roster-state change, so an hourly as_of bump must not create history rows.
-function playerKey(player: FranchisePlayer | CurrentLeaguePlayerRow): string {
+function playerKey(player: FranchisePlayer | LeaguePlayerRow): string {
   const isCurrent = "sprocket_player_id" in player;
   return JSON.stringify(isCurrent
     ? [
