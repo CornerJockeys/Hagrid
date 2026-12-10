@@ -7,6 +7,13 @@ import {isHourlyRefreshTime} from "../scheduler";
 import type {Env, ScheduledEventLike} from "../types";
 import {promoteLeagueSnapshotBulk} from "./bulk";
 import {leagueSnapshotFromSources, putCachedLeagueSnapshot} from "./cache";
+import {
+  getAllLeaguePlayers,
+  getAllLeagueScrimStats,
+  getAllLeagueTeams,
+  getAllLeagueUsage,
+  type LeaguePlayerRow,
+} from "./db";
 import type {RawScoutingLine} from "../scouting/calculate";
 import {teamDivision} from "./view";
 import {refreshConfiguredFranchisePlayerMetadata} from "../player-meta";
@@ -23,23 +30,6 @@ interface LeagueSnapshotStateRow {
   usage_count: number;
 }
 
-interface CurrentLeaguePlayerRow {
-  sprocket_player_id: string;
-  member_id: string | null;
-  discord_id: string | null;
-  name: string;
-  salary: number | null;
-  skill_group: string | null;
-  game_id: string | null;
-  game_title: string | null;
-  franchise_name: string;
-  staff_position: string | null;
-  slot: string | null;
-  current_scrim_points: number;
-  eligible_through: string | null;
-  source_as_of: string | null;
-}
-
 export interface LeagueRefreshSummary {
   changed: boolean;
   sourceHash: string;
@@ -54,7 +44,7 @@ export interface LeagueRefreshSummary {
 
 // Source timestamps are deliberately excluded. They describe freshness, not a
 // roster-state change, so an hourly as_of bump must not create history rows.
-function playerKey(player: FranchisePlayer | CurrentLeaguePlayerRow): string {
+function playerKey(player: FranchisePlayer | LeaguePlayerRow): string {
   const isCurrent = "sprocket_player_id" in player;
   return JSON.stringify(isCurrent
     ? [
@@ -203,24 +193,26 @@ async function getState(env: Env): Promise<LeagueSnapshotStateRow | null> {
   ).first<LeagueSnapshotStateRow>();
 }
 
-async function getCurrentPlayers(env: Env): Promise<CurrentLeaguePlayerRow[]> {
-  const result = await env.DB.prepare(
-    `SELECT sprocket_player_id, member_id, discord_id, name, salary, skill_group, game_id,
-            game_title, franchise_name, staff_position, slot, current_scrim_points,
-            eligible_through, source_as_of
-     FROM league_players_current`,
-  ).all<CurrentLeaguePlayerRow>();
-  return result.results;
-}
-
 export async function refreshLeagueSnapshot(env: Env, reason = "manual"): Promise<LeagueRefreshSummary> {
   const checkedAt = new Date().toISOString();
-  const [teams, players, usages, rawScrimStats, previousPlayers] = await Promise.all([
+  const [
+    teams,
+    players,
+    usages,
+    rawScrimStats,
+    previousTeams,
+    previousPlayers,
+    previousUsages,
+    previousScrimStats,
+  ] = await Promise.all([
     getFranchises(env),
     getRocketLeaguePlayers(env),
     getRoleUsagesForSeason(env, CURRENT_MLE_SEASON),
     getScoutingStatLines(env),
-    getCurrentPlayers(env),
+    getAllLeagueTeams(env.DB),
+    getAllLeaguePlayers(env.DB),
+    getAllLeagueUsage(env.DB),
+    getAllLeagueScrimStats(env.DB),
   ]);
 
   if (teams.length === 0) throw new Error("The Sprocket teams dataset returned no franchises.");
@@ -261,12 +253,15 @@ export async function refreshLeagueSnapshot(env: Env, reason = "manual"): Promis
     };
   }
 
-  await promoteLeagueSnapshotBulk(env, {
+  const promotion = await promoteLeagueSnapshotBulk(env, {
     teams,
     players,
     usages,
     scrimStats,
+    previousTeams,
     previousPlayers,
+    previousUsages,
+    previousScrimStats,
     sourceHash,
     sourceAsOf,
     now: checkedAt,
@@ -284,8 +279,13 @@ export async function refreshLeagueSnapshot(env: Env, reason = "manual"): Promis
   }));
 
   console.log(
-    `League snapshot refresh (${reason}) promoted ${teams.length} teams, ${players.length} players, ` +
-    `${scrimStats.length} scrim rows, and ${usages.length} S${CURRENT_MLE_SEASON} usage rows.`,
+    `League snapshot refresh (${reason}) delta-promoted ` +
+    `${promotion.teamsUpserted} team upserts/${promotion.teamsRemoved} removals, ` +
+    `${promotion.playersUpserted} player upserts/${promotion.playersRemoved} removals, ` +
+    `${promotion.scrimStatsUpserted} scrim upserts/${promotion.scrimStatsRemoved} removals, and ` +
+    `${promotion.usagesUpserted} usage upserts/${promotion.usagesRemoved} removals. ` +
+    `Snapshot totals: ${teams.length} teams, ${players.length} players, ${scrimStats.length} scrim rows, ` +
+    `${usages.length} S${CURRENT_MLE_SEASON} usage rows.`,
   );
 
   return {
