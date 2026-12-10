@@ -3,36 +3,62 @@ import type {SprocketFranchise} from "../sprocket/franchises";
 import type {FranchisePlayer} from "../sprocket/players";
 import type {RoleUsage} from "../sprocket/role-usages";
 import type {D1PreparedStatement, Env} from "../types";
+import type {
+  LeaguePlayerRow,
+  LeagueScrimStatRow,
+  LeagueTeamRow,
+  LeagueUsageRow,
+} from "./db";
 
-export interface PreviousLeaguePlayer {
-  sprocket_player_id: string;
-  member_id: string | null;
-  discord_id: string | null;
-  name: string;
-  salary: number | null;
-  skill_group: string | null;
-  game_id: string | null;
-  game_title: string | null;
-  franchise_name: string;
-  staff_position: string | null;
-  slot: string | null;
-  current_scrim_points: number;
-  eligible_through: string | null;
-  source_as_of: string | null;
-}
+export type PreviousLeaguePlayer = LeaguePlayerRow;
 
 export interface BulkPromotionInput {
   teams: SprocketFranchise[];
   players: FranchisePlayer[];
   usages: RoleUsage[];
   scrimStats: RawScoutingLine[];
-  previousPlayers: PreviousLeaguePlayer[];
+  previousTeams: LeagueTeamRow[];
+  previousPlayers: LeaguePlayerRow[];
+  previousUsages: LeagueUsageRow[];
+  previousScrimStats: LeagueScrimStatRow[];
   sourceHash: string;
   sourceAsOf: string | null;
   now: string;
 }
 
-function playerStateKey(player: FranchisePlayer | PreviousLeaguePlayer): string {
+export interface LeagueSnapshotDelta {
+  removedTeamNames: string[];
+  upsertTeams: SprocketFranchise[];
+  removedPlayerIds: string[];
+  upsertPlayers: FranchisePlayer[];
+  removedUsageKeys: Array<{
+    teamName: string;
+    seasonNumber: number;
+    league: string;
+    role: string;
+  }>;
+  upsertUsages: RoleUsage[];
+  removedScrimKeys: Array<{
+    sprocketPlayerId: string;
+    mode: string;
+  }>;
+  upsertScrimStats: RawScoutingLine[];
+}
+
+export interface LeaguePromotionSummary {
+  teamsRemoved: number;
+  teamsUpserted: number;
+  playersRemoved: number;
+  playersUpserted: number;
+  usagesRemoved: number;
+  usagesUpserted: number;
+  scrimStatsRemoved: number;
+  scrimStatsUpserted: number;
+  historyClosed: number;
+  historyInserted: number;
+}
+
+function playerStateKey(player: FranchisePlayer | LeaguePlayerRow): string {
   if ("sprocket_player_id" in player) {
     return JSON.stringify([
       player.sprocket_player_id,
@@ -68,8 +94,135 @@ function playerStateKey(player: FranchisePlayer | PreviousLeaguePlayer): string 
   ]);
 }
 
+function teamStateKey(team: SprocketFranchise | LeagueTeamRow): string {
+  if ("franchise_name" in team) {
+    return JSON.stringify([
+      team.franchise_code,
+      team.conference,
+      team.super_division,
+      team.division,
+    ]);
+  }
+  return JSON.stringify([
+    team.code,
+    team.conference,
+    team.superDivision,
+    team.division,
+  ]);
+}
+
+function usageIdentity(value: RoleUsage | LeagueUsageRow): string {
+  return "team_name" in value
+    ? [value.team_name, value.season_number, value.league, value.role].join("\u0000")
+    : [value.teamName, value.seasonNumber, value.league, value.role].join("\u0000");
+}
+
+function usageStateKey(value: RoleUsage | LeagueUsageRow): string {
+  return "team_name" in value
+    ? JSON.stringify([value.doubles_uses, value.standard_uses, value.total_uses])
+    : JSON.stringify([value.doublesUses, value.standardUses, value.totalUses]);
+}
+
+function scrimIdentity(value: RawScoutingLine | LeagueScrimStatRow): string {
+  return "sprocket_player_id" in value
+    ? `${value.sprocket_player_id}\u0000${value.mode}`
+    : `${value.sprocketPlayerId}\u0000${value.mode}`;
+}
+
+function scrimStateKey(value: RawScoutingLine | LeagueScrimStatRow): string {
+  return "sprocket_player_id" in value
+    ? JSON.stringify([
+        value.league,
+        value.games,
+        value.win_pct,
+        value.score,
+        value.sprocket,
+        value.dpi,
+        value.opi,
+        value.goals,
+        value.assists,
+        value.saves,
+        value.shots,
+        value.demos,
+      ])
+    : JSON.stringify([
+        value.league,
+        value.games,
+        value.winPct,
+        value.score,
+        value.sprocket,
+        value.dpi,
+        value.opi,
+        value.goals,
+        value.assists,
+        value.saves,
+        value.shots,
+        value.demos,
+      ]);
+}
+
+export function buildLeagueSnapshotDelta(input: Pick<
+  BulkPromotionInput,
+  | "teams"
+  | "players"
+  | "usages"
+  | "scrimStats"
+  | "previousTeams"
+  | "previousPlayers"
+  | "previousUsages"
+  | "previousScrimStats"
+>): LeagueSnapshotDelta {
+  const previousTeams = new Map(input.previousTeams.map(value => [value.franchise_name, value]));
+  const nextTeams = new Map(input.teams.map(value => [value.name, value]));
+  const previousPlayers = new Map(input.previousPlayers.map(value => [value.sprocket_player_id, value]));
+  const nextPlayers = new Map(input.players.map(value => [value.sprocketPlayerId, value]));
+  const previousUsages = new Map(input.previousUsages.map(value => [usageIdentity(value), value]));
+  const nextUsages = new Map(input.usages.map(value => [usageIdentity(value), value]));
+  const previousScrims = new Map(input.previousScrimStats.map(value => [scrimIdentity(value), value]));
+  const nextScrims = new Map(input.scrimStats.map(value => [scrimIdentity(value), value]));
+
+  return {
+    removedTeamNames: input.previousTeams
+      .filter(value => !nextTeams.has(value.franchise_name))
+      .map(value => value.franchise_name),
+    upsertTeams: input.teams.filter(value => {
+      const previous = previousTeams.get(value.name);
+      return !previous || teamStateKey(previous) !== teamStateKey(value);
+    }),
+    removedPlayerIds: input.previousPlayers
+      .filter(value => !nextPlayers.has(value.sprocket_player_id))
+      .map(value => value.sprocket_player_id),
+    upsertPlayers: input.players.filter(value => {
+      const previous = previousPlayers.get(value.sprocketPlayerId);
+      return !previous || playerStateKey(previous) !== playerStateKey(value);
+    }),
+    removedUsageKeys: input.previousUsages
+      .filter(value => !nextUsages.has(usageIdentity(value)))
+      .map(value => ({
+        teamName: value.team_name,
+        seasonNumber: value.season_number,
+        league: value.league,
+        role: value.role,
+      })),
+    upsertUsages: input.usages.filter(value => {
+      const previous = previousUsages.get(usageIdentity(value));
+      return !previous || usageStateKey(previous) !== usageStateKey(value);
+    }),
+    removedScrimKeys: input.previousScrimStats
+      .filter(value => !nextScrims.has(scrimIdentity(value)))
+      .map(value => ({
+        sprocketPlayerId: value.sprocket_player_id,
+        mode: value.mode,
+      })),
+    upsertScrimStats: input.scrimStats.filter(value => {
+      const previous = previousScrims.get(scrimIdentity(value));
+      return !previous || scrimStateKey(previous) !== scrimStateKey(value);
+    }),
+  };
+}
+
 function changedHistory(
-  previousPlayers: PreviousLeaguePlayer[],
+  previousPlayers: LeaguePlayerRow[],
   nextPlayers: FranchisePlayer[],
 ): {closeIds: string[]; insertPlayers: FranchisePlayer[]} {
   const previous = new Map(previousPlayers.map(player => [player.sprocket_player_id, player]));
@@ -110,7 +263,14 @@ function teamsStatement(
        json_extract(value, '$.superDivision'),
        json_extract(value, '$.division'),
        ?2
-     FROM json_each(?1)`,
+     FROM json_each(?1)
+     WHERE true
+     ON CONFLICT(franchise_name) DO UPDATE SET
+       franchise_code = excluded.franchise_code,
+       conference = excluded.conference,
+       super_division = excluded.super_division,
+       division = excluded.division,
+       refreshed_at = excluded.refreshed_at`,
   ).bind(JSON.stringify(teams), now);
 }
 
@@ -141,7 +301,23 @@ function playersStatement(
        json_extract(value, '$.eligibleThrough'),
        json_extract(value, '$.sourceAsOf'),
        ?2
-     FROM json_each(?1)`,
+     FROM json_each(?1)
+     WHERE true
+     ON CONFLICT(sprocket_player_id) DO UPDATE SET
+       member_id = excluded.member_id,
+       discord_id = excluded.discord_id,
+       name = excluded.name,
+       salary = excluded.salary,
+       skill_group = excluded.skill_group,
+       game_id = excluded.game_id,
+       game_title = excluded.game_title,
+       franchise_name = excluded.franchise_name,
+       staff_position = excluded.staff_position,
+       slot = excluded.slot,
+       current_scrim_points = excluded.current_scrim_points,
+       eligible_through = excluded.eligible_through,
+       source_as_of = excluded.source_as_of,
+       refreshed_at = excluded.refreshed_at`,
   ).bind(JSON.stringify(players), now);
 }
 
@@ -165,7 +341,14 @@ function usagesStatement(
        COALESCE(json_extract(value, '$.totalUses'), 0),
        json_extract(value, '$.sourceAsOf'),
        ?2
-     FROM json_each(?1)`,
+     FROM json_each(?1)
+     WHERE true
+     ON CONFLICT(team_name, season_number, league, role) DO UPDATE SET
+       doubles_uses = excluded.doubles_uses,
+       standard_uses = excluded.standard_uses,
+       total_uses = excluded.total_uses,
+       source_as_of = excluded.source_as_of,
+       refreshed_at = excluded.refreshed_at`,
   ).bind(JSON.stringify(usages), now);
 }
 
@@ -195,8 +378,70 @@ function scrimStatement(
        json_extract(value, '$.shots'),
        json_extract(value, '$.demos'),
        ?2
-     FROM json_each(?1)`,
+     FROM json_each(?1)
+     WHERE true
+     ON CONFLICT(sprocket_player_id, mode) DO UPDATE SET
+       league = excluded.league,
+       games = excluded.games,
+       win_pct = excluded.win_pct,
+       score = excluded.score,
+       sprocket = excluded.sprocket,
+       dpi = excluded.dpi,
+       opi = excluded.opi,
+       goals = excluded.goals,
+       assists = excluded.assists,
+       saves = excluded.saves,
+       shots = excluded.shots,
+       demos = excluded.demos,
+       refreshed_at = excluded.refreshed_at`,
   ).bind(JSON.stringify(stats), now);
+}
+
+function deleteTeamsStatement(env: Env, names: string[]): D1PreparedStatement {
+  return env.DB.prepare(
+    `DELETE FROM league_teams_current
+     WHERE franchise_name IN (SELECT value FROM json_each(?1))`,
+  ).bind(JSON.stringify(names));
+}
+
+function deletePlayersStatement(env: Env, ids: string[]): D1PreparedStatement {
+  return env.DB.prepare(
+    `DELETE FROM league_players_current
+     WHERE sprocket_player_id IN (SELECT value FROM json_each(?1))`,
+  ).bind(JSON.stringify(ids));
+}
+
+function deleteUsagesStatement(
+  env: Env,
+  keys: LeagueSnapshotDelta["removedUsageKeys"],
+): D1PreparedStatement {
+  return env.DB.prepare(
+    `DELETE FROM league_role_usage_current
+     WHERE EXISTS (
+       SELECT 1
+       FROM json_each(?1) removed
+       WHERE league_role_usage_current.team_name = json_extract(removed.value, '$.teamName')
+         AND league_role_usage_current.season_number = json_extract(removed.value, '$.seasonNumber')
+         AND league_role_usage_current.league = json_extract(removed.value, '$.league')
+         AND league_role_usage_current.role = json_extract(removed.value, '$.role')
+     )`,
+  ).bind(JSON.stringify(keys));
+}
+
+function deleteScrimStatsStatement(
+  env: Env,
+  keys: LeagueSnapshotDelta["removedScrimKeys"],
+): D1PreparedStatement {
+  return env.DB.prepare(
+    `DELETE FROM league_scrim_stats_current
+     WHERE EXISTS (
+       SELECT 1
+       FROM json_each(?1) removed
+       WHERE league_scrim_stats_current.sprocket_player_id =
+             json_extract(removed.value, '$.sprocketPlayerId')
+         AND league_scrim_stats_current.mode = json_extract(removed.value, '$.mode')
+     )`,
+  ).bind(JSON.stringify(keys));
 }
 
 function historyCloseStatement(
@@ -248,8 +493,9 @@ function historyInsertStatement(
 export async function promoteLeagueSnapshotBulk(
   env: Env,
   input: BulkPromotionInput,
-): Promise<void> {
+): Promise<LeaguePromotionSummary> {
   const history = changedHistory(input.previousPlayers, input.players);
+  const delta = buildLeagueSnapshotDelta(input);
   const statements: D1PreparedStatement[] = [];
 
   if (history.closeIds.length > 0) {
@@ -261,15 +507,32 @@ export async function promoteLeagueSnapshotBulk(
     );
   }
 
+  if (delta.removedTeamNames.length > 0) {
+    statements.push(deleteTeamsStatement(env, delta.removedTeamNames));
+  }
+  if (delta.upsertTeams.length > 0) {
+    statements.push(teamsStatement(env, delta.upsertTeams, input.now));
+  }
+  if (delta.removedPlayerIds.length > 0) {
+    statements.push(deletePlayersStatement(env, delta.removedPlayerIds));
+  }
+  if (delta.upsertPlayers.length > 0) {
+    statements.push(playersStatement(env, delta.upsertPlayers, input.now));
+  }
+  if (delta.removedUsageKeys.length > 0) {
+    statements.push(deleteUsagesStatement(env, delta.removedUsageKeys));
+  }
+  if (delta.upsertUsages.length > 0) {
+    statements.push(usagesStatement(env, delta.upsertUsages, input.now));
+  }
+  if (delta.removedScrimKeys.length > 0) {
+    statements.push(deleteScrimStatsStatement(env, delta.removedScrimKeys));
+  }
+  if (delta.upsertScrimStats.length > 0) {
+    statements.push(scrimStatement(env, delta.upsertScrimStats, input.now));
+  }
+
   statements.push(
-    env.DB.prepare("DELETE FROM league_teams_current"),
-    teamsStatement(env, input.teams, input.now),
-    env.DB.prepare("DELETE FROM league_players_current"),
-    playersStatement(env, input.players, input.now),
-    env.DB.prepare("DELETE FROM league_role_usage_current"),
-    usagesStatement(env, input.usages, input.now),
-    env.DB.prepare("DELETE FROM league_scrim_stats_current"),
-    scrimStatement(env, input.scrimStats, input.now),
     env.DB.prepare(
       `INSERT INTO league_snapshot_state (
          singleton, source_hash, refreshed_at, checked_at, source_as_of, team_count,
@@ -296,6 +559,19 @@ export async function promoteLeagueSnapshotBulk(
     ),
   );
 
+  const summary: LeaguePromotionSummary = {
+    teamsRemoved: delta.removedTeamNames.length,
+    teamsUpserted: delta.upsertTeams.length,
+    playersRemoved: delta.removedPlayerIds.length,
+    playersUpserted: delta.upsertPlayers.length,
+    usagesRemoved: delta.removedUsageKeys.length,
+    usagesUpserted: delta.upsertUsages.length,
+    scrimStatsRemoved: delta.removedScrimKeys.length,
+    scrimStatsUpserted: delta.upsertScrimStats.length,
+    historyClosed: history.closeIds.length,
+    historyInserted: history.insertPlayers.length,
+  };
+
   try {
     const results = await env.DB.batch(statements);
     const rejected = results
@@ -304,7 +580,7 @@ export async function promoteLeagueSnapshotBulk(
 
     if (rejected.length > 0) {
       console.error(
-        "D1 rejected league snapshot bulk promotion statements.",
+        "D1 rejected league snapshot delta promotion statements.",
         JSON.stringify(
           rejected.map(({index, result}) => ({
             statementIndex: index,
@@ -314,8 +590,10 @@ export async function promoteLeagueSnapshotBulk(
           })),
         ),
       );
-      throw new Error("D1 rejected the league snapshot bulk promotion.");
+      throw new Error("D1 rejected the league snapshot delta promotion.");
     }
+
+    return summary;
   } catch (error) {
     const details =
       error instanceof Error
@@ -336,12 +614,11 @@ export async function promoteLeagueSnapshotBulk(
         : {value: String(error)};
 
     console.error(
-      "League snapshot D1 batch threw.",
+      "League snapshot D1 delta batch threw.",
       JSON.stringify({
         details,
         statementCount: statements.length,
-        historyCloseCount: history.closeIds.length,
-        historyInsertCount: history.insertPlayers.length,
+        ...summary,
         teamCount: input.teams.length,
         playerCount: input.players.length,
         usageCount: input.usages.length,
