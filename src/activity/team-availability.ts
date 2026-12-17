@@ -1,3 +1,5 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
+import {S20_ELIGIBILITY_SALARY_LOCK_DATE} from "../season-policy";
 import {
   aggregateTeamAvailability,
   divisionCode,
@@ -145,9 +147,12 @@ export async function getTeamAvailability(request: Request, env: Env): Promise<R
     summary.players.map(player => player.sprocketPlayerId),
   );
   const rosterById = new Map(rosterPlayers.map(player => [player.sprocketPlayerId, player]));
+  const lock = await getEligibilityLockState(env);
+  const useLock = lock.phase !== "live" && weekStart >= S20_ELIGIBILITY_SALARY_LOCK_DATE;
   const withMetadata = (player: typeof summary.players[number]) => ({
     ...player,
-    eligibleForWeek: isEligibleForWeek(
+    eligibilityLockPhase: useLock ? lock.phase : "live",
+    eligibleForWeek: useLock ? lockResult(lock, player.sprocketPlayerId, player.division).eligible : isEligibleForWeek(
       rosterById.get(player.sprocketPlayerId)?.eligibleThrough ?? null,
       weekStart,
     ),

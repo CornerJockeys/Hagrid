@@ -1,3 +1,4 @@
+import {easternEventTimestamp} from "../eligibility-lock";
 import {fetchCsvDataset} from "./client";
 import {field, numberField, sameText} from "./fields";
 import type {CsvRecord} from "./csv";
@@ -16,7 +17,7 @@ interface EligibilityCachePayload<T> {
 }
 
 const ELIGIBILITY_CACHE_TTL_MS = 5 * 60_000;
-const ELIGIBILITY_EVENTS_CACHE_KEY = "eligibility:events:v1";
+const ELIGIBILITY_EVENTS_CACHE_KEY = "eligibility:events:v2";
 const ELIGIBILITY_RULES_CACHE_KEY = "eligibility:rules:v1";
 
 async function readEligibilityCache<T>(
@@ -56,10 +57,12 @@ function dateOnly(value: string | null): string | null {
 
 function eventFromRow(row: CsvRecord): EligibilityEvent | null {
   const playerId = field(row, "player_id", "Player ID", "sprocket_player_id");
-  const createdDate = dateOnly(field(row, "created_at_est", "Created At EST", "created_at"));
+  const rawEastern = field(row, "created_at_est", "Created At EST");
+  const createdDate = dateOnly(rawEastern ?? field(row, "created_at"));
+  const createdAt = easternEventTimestamp(rawEastern);
   const points = numberField(row, "scrim_points", "Scrim Points");
   if (!playerId || !createdDate || points === null) return null;
-  return {playerId, createdDate, points};
+  return {playerId, createdDate, createdAt, points};
 }
 
 function leagueFromRow(row: CsvRecord): LeagueEligibilityRule | null {
@@ -128,4 +131,21 @@ export async function getLeagueEligibilityRequirement(
     sameText(rule.leagueName, league) || sameText(rule.leagueCode, league),
   );
   return match?.requirement ?? null;
+}
+
+// The lock capture deliberately bypasses the five-minute KV cache and its
+// stale-on-error fallback. The dataset client's one-minute request cache is
+// safe here because capture starts a full day after the lock.
+export async function getFreshEligibilityLockInputs(env: Env): Promise<{
+  events: EligibilityEvent[];
+  rules: LeagueEligibilityRule[];
+}> {
+  const [eventRows, ruleRows] = await Promise.all([
+    fetchCsvDataset(env, "eligibility_data"),
+    fetchCsvDataset(env, "leagues"),
+  ]);
+  return {
+    events: eventRows.map(eventFromRow).filter((event): event is EligibilityEvent => event !== null),
+    rules: ruleRows.map(leagueFromRow).filter((rule): rule is LeagueEligibilityRule => rule !== null),
+  };
 }

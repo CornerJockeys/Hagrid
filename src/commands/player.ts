@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult, lockedStatus, type LockState} from "../eligibility-lock";
 import {discordAutocomplete, discordDeferred, discordMessage, editOriginalInteraction} from "../discord";
 import {currentLeagueWeekStart, eligibilityCalendarDate, isEligibleForWeek} from "../eligibility";
 import {searchLeaguePlayers, type LeaguePlayerRow, type LeagueScrimStatRow} from "../league/db";
@@ -85,7 +86,7 @@ function gameLine(stat: MatchStatLine): string[] {
 }
 
 
-function profileLines(player: LeaguePlayerRow, weekStart: string, rostered: boolean): string[] {
+function profileLines(player: LeaguePlayerRow, weekStart: string, rostered: boolean, lock: LockState): string[] {
   const division = teamDivision(player.skill_group) ?? player.skill_group ?? "Unknown division";
   if (!rostered) {
     return [
@@ -95,6 +96,15 @@ function profileLines(player: LeaguePlayerRow, weekStart: string, rostered: bool
     ];
   }
 
+  if (lock.phase !== "live") {
+    const result = lockResult(lock, player.sprocket_player_id, teamDivision(player.skill_group));
+    return [
+      `**${player.name}**`,
+      `${player.franchise_name} · ${division} · Slot ${slotLabel(player.slot)}`,
+      `Salary ${formatSalary(player.salary)} · Lock points ${result.points ?? "—"}/${result.requirement ?? "—"}`,
+      lockedStatus(result),
+    ];
+  }
   const eligible = isEligibleForWeek(player.eligible_through, weekStart);
   const through = eligibilityCalendarDate(player.eligible_through);
   return [
@@ -221,7 +231,7 @@ async function fetchAndRespond(
 
     const rostered = current.rosteredIds.has(player.sprocket_player_id);
     const weekStart = currentLeagueWeekStart();
-    const lines = profileLines(player, weekStart, rostered);
+    const lines = profileLines(player, weekStart, rostered, await getEligibilityLockState(env));
 
     if (rostered && player.slot && teamDivision(player.skill_group)) {
       const baseUsages = current.leagueSnapshot

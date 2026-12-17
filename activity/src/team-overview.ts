@@ -34,9 +34,9 @@ interface EligibilityPlayer {
   sprocket_player_id: string;
   name: string;
   slot: string;
-  points: number;
+  points: number | null;
   requirement: number | null;
-  eligible: boolean;
+  eligible: boolean | null;
 }
 
 interface SalaryPlayer {
@@ -88,6 +88,8 @@ interface TeamOverviewRow {
   roster_count: number;
   roster_limit: number;
   eligibility: {
+    lock_phase?: "live" | "pending" | "locked";
+    unknown?: number;
     eligible: number;
     attention: number;
     players: EligibilityPlayer[];
@@ -469,11 +471,11 @@ export function mountTeamOverviewPanel(
       );
       const rosterRows = team.eligibility.players.map(player => {
         const salary = salaryByPlayer.get(player.sprocket_player_id);
-        const eligibilityText = player.requirement === null
+        const eligibilityText = player.eligible === null ? "Lock status pending / unavailable" : team.eligibility.lock_phase === "locked" ? (player.eligible ? "Eligible — Locked" : "Not Eligible — Locked") : player.requirement === null
           ? (player.eligible ? "Eligible" : "Not eligible")
           : player.eligible
-            ? `Eligible · ${number(player.points)}/${number(player.requirement)} SP`
-            : `${number(player.points)}/${number(player.requirement)} SP`;
+            ? `Eligible · ${number(player.points ?? 0)}/${number(player.requirement)} SP`
+            : `${number(player.points ?? 0)}/${number(player.requirement)} SP`;
         return `
           <div class="overview-player-row">
             <div class="overview-player-name">
@@ -509,8 +511,8 @@ export function mountTeamOverviewPanel(
           <div class="team-overview-metrics">
             <button data-open-team-page="eligibility">
               <span>Eligibility</span>
-              <strong>${team.eligibility.eligible}/${team.roster_count}</strong>
-              <small>${team.eligibility.attention === 0 ? "Everyone eligible" : `${team.eligibility.attention} need attention`}</small>
+              <strong>${team.eligibility.lock_phase === "pending" ? "Pending" : team.eligibility.eligible + "/" + team.roster_count}</strong>
+              <small>${team.eligibility.lock_phase === "pending" ? "Awaiting lock snapshot" : team.eligibility.lock_phase === "locked" ? "Eligibility locked" : team.eligibility.attention === 0 ? "Everyone eligible" : `${team.eligibility.attention} need attention`}</small>
             </button>
             <div>
               <span>Slots</span>

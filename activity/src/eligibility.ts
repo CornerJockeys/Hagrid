@@ -20,7 +20,7 @@ interface EligibilityPlayer {
   skill_group: string | null;
   slot: string | null;
   salary: number | null;
-  current_scrim_points: number;
+  current_scrim_points: number | null;
   eligible_through: string | null;
   source_as_of: string | null;
   joined_date: string | null;
@@ -40,8 +40,9 @@ interface EligibilityResponse {
   requirement: number | null;
   today: string;
   week_start: string;
-  current_week_eligible: boolean;
-  source_week_eligible: boolean;
+  lock_phase?: "live" | "pending" | "locked";
+  current_week_eligible: boolean | null;
+  source_week_eligible: boolean | null;
   calculated_current_points: number | null;
   event_count: number;
   decay: EligibilityDecayPoint[];
@@ -120,7 +121,7 @@ function chartSvg(data: EligibilityResponse): string {
   const margin = {left: 62, right: 24, top: 26, bottom: 54};
   const plotWidth = width - margin.left - margin.right;
   const plotHeight = height - margin.top - margin.bottom;
-  const maxPoints = Math.max(...points.map(point => point.points), data.player.current_scrim_points);
+  const maxPoints = Math.max(...points.map(point => point.points), data.player.current_scrim_points ?? 0);
   const requirement = data.requirement;
   const yMax = Math.max(100, requirement + 20, Math.ceil((maxPoints + 20) / 10) * 10);
   const x = (index: number): number =>
@@ -242,6 +243,14 @@ export function mountEligibilityPanel(
       <button id="eligibility-refresh" class="secondary-button">Refresh</button>
       <span class="eligibility-source">Source: ${escapeHtml(formatTimestamp(data.player.source_as_of))}</span>`;
     bindToolbar();
+    if (data.lock_phase && data.lock_phase !== "live") {
+      const status = data.current_week_eligible === null ? "Lock status pending / unavailable" : data.current_week_eligible ? "Eligible — Locked" : "Not Eligible — Locked";
+      output.innerHTML = `
+        <div class="eligibility-player-heading"><h3>${escapeHtml(data.player.name)}</h3><span class="eligibility-status ${data.current_week_eligible ? "eligible" : "ineligible"}">${status}</span></div>
+        <div class="eligibility-summary"><div><span>Lock points</span><strong>${data.calculated_current_points ?? "—"}</strong></div><div><span>Requirement</span><strong>${data.requirement ?? "—"}</strong></div></div>
+        <div class="eligibility-note">Eligibility locked January 4, 2027 at noon ET. ${data.lock_phase === "pending" ? "Awaiting the final pre-deadline dataset publication." : "New scrims and point decay no longer affect S20 eligibility."}</div>`;
+      return;
+    }
 
     const statusClass = data.current_week_eligible ? "eligible" : "ineligible";
     const statusText = data.current_week_eligible ? "Eligible" : "Not eligible";

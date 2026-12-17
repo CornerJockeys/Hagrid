@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
 import {
   divisionCode,
   isCompetitiveAvailabilityPlayer,
@@ -67,10 +68,11 @@ export async function getTeamEligibility(request: Request, env: Env): Promise<Re
     return Response.json({error: "That divisional team is outside your Activity access scope."}, {status: 403});
   }
 
+  const lock = await getEligibilityLockState(env);
   const [players, events, rules] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
-    getEligibilityEvents(env),
-    getLeagueEligibilityRules(env),
+    lock.phase === "live" ? getEligibilityEvents(env) : Promise.resolve([]),
+    lock.phase === "live" ? getLeagueEligibilityRules(env) : Promise.resolve([]),
   ]);
   const metadata = await getPlayerProfileMetadata(
     env.DB,
@@ -89,6 +91,7 @@ export async function getTeamEligibility(request: Request, env: Env): Promise<Re
       (division === "all" || value.roster.division === division)
     )
     .map(({player, roster}) => {
+      const locked = lock.phase !== "live" ? lockResult(lock, player.sprocketPlayerId, roster.division) : null;
       const rule = rules.find(value =>
         roster.division
           ? value.leagueCode.toLocaleUpperCase("en-US") === roster.division
@@ -105,13 +108,13 @@ export async function getTeamEligibility(request: Request, env: Env): Promise<Re
         division: roster.division,
         slot: player.slot,
         salary: player.salary,
-        current_scrim_points: player.currentScrimPoints,
-        calculated_current_points: todayPoint?.points ?? 0,
-        requirement: rule?.requirement ?? null,
-        current_week_eligible: todayPoint?.eligible ?? false,
-        source_week_eligible: isEligibleForWeek(player.eligibleThrough, weekStart),
-        eligible_through: player.eligibleThrough,
-        source_as_of: player.sourceAsOf,
+        current_scrim_points: locked ? locked.points : player.currentScrimPoints,
+        calculated_current_points: locked ? locked.points : todayPoint?.points ?? 0,
+        requirement: locked ? locked.requirement : rule?.requirement ?? null,
+        current_week_eligible: locked ? locked.eligible : todayPoint?.eligible ?? false,
+        source_week_eligible: locked ? locked.eligible : isEligibleForWeek(player.eligibleThrough, weekStart),
+        eligible_through: locked ? null : player.eligibleThrough,
+        source_as_of: locked ? lock.snapshot?.capturedAt ?? null : player.sourceAsOf,
         joined_date: metadata.get(player.sprocketPlayerId)?.joinedDate ?? null,
         seasons_played: metadata.get(player.sprocketPlayerId)?.seasonsPlayed ?? null,
         seasons: metadata.get(player.sprocketPlayerId)?.seasons ?? [],
@@ -124,6 +127,7 @@ export async function getTeamEligibility(request: Request, env: Env): Promise<Re
     );
 
   return Response.json({
+    lock_phase: lock.phase,
     franchise: config.franchise_name,
     today,
     week_start: weekStart,

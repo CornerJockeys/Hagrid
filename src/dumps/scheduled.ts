@@ -1,11 +1,12 @@
 import {getConfiguredGuilds} from "../db";
 import {sendDiscordThreadMessage} from "../discord";
-import {CURRENT_MLE_SEASON, s20WeeklyReportKinds} from "../season-policy";
+import {CURRENT_MLE_SEASON, S20_ELIGIBILITY_SALARY_LOCK_DATE, s20WeeklyReportKinds} from "../season-policy";
 import {s20MatchWeekForNewWeekDate} from "../schedule/s20";
 import type {Env, ScheduledEventLike} from "../types";
 import {easternDate, easternHour, easternMinute} from "../reminders/logic";
 import {dumpThreadId} from "./config";
-import {buildDumpMessages, buildPlayoffUsageMessages, type DumpKind} from "./format";
+import {getEligibilityLockState} from "../eligibility-lock";
+import {buildEligibilityLockMessages, buildDumpMessages, buildPlayoffUsageMessages, type DumpKind} from "./format";
 
 async function alreadyPosted(
   env: Env,
@@ -42,13 +43,33 @@ export async function runScheduledDumps(env: Env, event: ScheduledEventLike): Pr
   const date = easternDate(now);
   if (easternHour(now) !== 13 || easternMinute(now) !== 30) return;
 
+  if (date >= S20_ELIGIBILITY_SALARY_LOCK_DATE && date < "2027-01-11") {
+    try {
+      const state = await getEligibilityLockState(env, now);
+      if (state.phase === "locked") {
+        const lockWeek = s20MatchWeekForNewWeekDate(S20_ELIGIBILITY_SALARY_LOCK_DATE);
+        if (lockWeek) for (const guild of await getConfiguredGuilds(env.DB)) {
+          if (await alreadyPosted(env, guild.guild_id, S20_ELIGIBILITY_SALARY_LOCK_DATE, "eligibility", -1)) continue;
+          const messages = await buildEligibilityLockMessages(env, guild.franchise_name);
+          for (let index = 0; index < messages.length; index++) {
+            if (await alreadyPosted(env, guild.guild_id, S20_ELIGIBILITY_SALARY_LOCK_DATE, "eligibility", index)) continue;
+            await sendDiscordThreadMessage(env, dumpThreadId("eligibility"), messages[index]);
+            await markPosted(env, guild.guild_id, S20_ELIGIBILITY_SALARY_LOCK_DATE, lockWeek, "eligibility", index);
+          }
+          await markPosted(env, guild.guild_id, S20_ELIGIBILITY_SALARY_LOCK_DATE, lockWeek, "eligibility", -1);
+        }
+      }
+    } catch (error) {
+      console.error("Scheduled final eligibility report failed.", error);
+    }
+  }
   const matchWeek = s20MatchWeekForNewWeekDate(date);
   if (!matchWeek) {
     // No scheduled Match Week begins today (for example a bye week).
     return;
   }
 
-  const kinds = s20WeeklyReportKinds(date) as DumpKind[];
+  const kinds = s20WeeklyReportKinds(date).filter(kind => kind !== "eligibility" || date < S20_ELIGIBILITY_SALARY_LOCK_DATE) as DumpKind[];
   if (kinds.length === 0) return;
 
   const guilds = await getConfiguredGuilds(env.DB);

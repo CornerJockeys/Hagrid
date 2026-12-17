@@ -1,4 +1,5 @@
-import {isEligibleForWeek} from "../eligibility";
+import {assessLock, eligibilityLockPassed, getEligibilityLockState, lockPoints, lockResult, lockedStatus} from "../eligibility-lock";
+import {eligibilityCalendarDate, isEligibleForWeek} from "../eligibility";
 import {eligibilityReachedDuringWeek, easternCalendarDate} from "../eligibility-decay";
 import {
   getCurrentLeagueSnapshot,
@@ -22,7 +23,7 @@ import {getFranchiseRoleUsagesForSeason} from "../sprocket/role-usages";
 import type {Env} from "../types";
 
 export type DumpKind = "eligibility" | "salary" | "usage";
-export type ReportKind = DumpKind | "playoff-usage";
+export type ReportKind = DumpKind | "playoff-usage" | "eligibility-lock";
 
 const DIVISIONS: TeamDivision[] = ["FL", "AL", "CL", "ML"];
 const DIVISION_NAMES: Record<TeamDivision, string> = {
@@ -110,6 +111,7 @@ export async function buildDumpMessages(
   matchWeek: number,
   division: ReportDivision | null = null,
 ): Promise<string[]> {
+  if (kind === "eligibility" && eligibilityLockPassed()) return buildEligibilityLockMessages(env, franchise, division);
   const {snapshot, players} = await dumpPlayers(env, franchise);
   const divisions = reportDivisions(division);
   const lines = [title(franchise, matchWeek, kind, division), ""];
@@ -266,13 +268,55 @@ export async function buildPlayoffUsageMessages(
   return splitDumpLines(lines);
 }
 
+export async function buildEligibilityLockMessages(
+  env: Env, franchise: string, division: ReportDivision | null = null,
+): Promise<string[]> {
+  const state = await getEligibilityLockState(env);
+  if (state.phase === "pending") throw new Error("Eligibility is locked at Jan 4 noon ET; the final Sprocket publication is pending. Hagrid will capture the pre-deadline ledger after the publication-delay window.");
+  const {players} = await dumpPlayers(env, franchise);
+  const live = state.phase === "live";
+  const inputs = live ? await getEligibilityEvents(env) : [];
+  const rules = live ? await getLeagueEligibilityRules(env) : [];
+  const projection = lockPoints(inputs);
+  const requirements = Object.fromEntries(rules.map(rule => [rule.leagueCode.trim().toUpperCase(), rule.requirement]));
+  const lines = [
+    `**${franchise}${division ? " · " + division : ""} — S20 Eligibility Lock**`,
+    "January 4, 2027 · Noon Eastern",
+    live ? "Projected assuming no additional scrim points." : "Locked results from the pre-deadline ledger.",
+    "",
+  ];
+  for (const code of reportDivisions(division)) {
+    const roster = players.filter(player => teamDivision(player.skillGroup) === code);
+    if (!roster.length) continue;
+    lines.push(`**${DIVISION_NAMES[code]}**`);
+    let eligible = 0;
+    let unknown = 0;
+    for (const player of roster) {
+      const result = live ? assessLock(projection, requirements, player.sprocketPlayerId, code) : lockResult(state, player.sprocketPlayerId, code);
+      if (result.eligible) eligible++;
+      if (result.eligible === null) unknown++;
+      const status = live
+        ? result.eligible === null ? "Unknown" : result.eligible ? "Projected eligible" : "Projected not eligible"
+        : lockedStatus(result);
+      const through = live ? eligibilityCalendarDate(player.eligibleThrough) : null;
+      const expiry = live && result.eligible === false && through && through < "2027-01-04" ? ` · source through ${shortDate(through)}` : "";
+      lines.push(`${result.eligible ? "✅" : "⚠️"} ${slotLabel(player.slot)} · ${player.name} · ${status} · ${result.points ?? "—"}/${result.requirement ?? "—"} SP${expiry}`);
+    }
+    lines.push(`**${eligible}/${roster.length} ${live ? "projected eligible" : "eligible at lock"}**${unknown ? " · " + unknown + " unknown" : ""}`, "");
+  }
+  if (state.snapshot) lines.push(`Captured ${state.snapshot.capturedAt} from Sprocket's eligibility ledger.`);
+  return splitDumpLines(lines);
+}
+
 export async function buildReportMessages(
   env: Env,
   franchise: string,
   kind: ReportKind,
-  matchWeek: number,
+  matchWeek: number | null,
   division: ReportDivision | null = null,
 ): Promise<string[]> {
+  if (kind === "eligibility-lock" || (kind === "eligibility" && eligibilityLockPassed())) return buildEligibilityLockMessages(env, franchise, division);
+  if (matchWeek === null) throw new Error("There is no active Match Week.");
   return kind === "playoff-usage"
     ? buildPlayoffUsageMessages(env, franchise, matchWeek, division)
     : buildDumpMessages(env, franchise, kind, matchWeek, division);

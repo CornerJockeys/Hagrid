@@ -197,7 +197,7 @@ const commands = [
     description: "Post a Hagrid report on demand.",
     type: 1,
     options: [
-      ...["eligibility", "salary", "usage", "playoff-usage"].map(name => ({
+      ...["eligibility", "eligibility-lock", "salary", "usage", "playoff-usage"].map(name => ({
         type: 1,
         name,
         description: `Post the ${name === "playoff-usage" ? "playoff usage" : name} report.`,

@@ -12,11 +12,11 @@ interface TeamEligibilityPlayer {
   division: string | null;
   slot: string | null;
   salary: number | null;
-  current_scrim_points: number;
-  calculated_current_points: number;
+  current_scrim_points: number | null;
+  calculated_current_points: number | null;
   requirement: number | null;
-  current_week_eligible: boolean;
-  source_week_eligible: boolean;
+  current_week_eligible: boolean | null;
+  source_week_eligible: boolean | null;
   eligible_through: string | null;
   source_as_of: string | null;
   joined_date: string | null;
@@ -25,6 +25,7 @@ interface TeamEligibilityPlayer {
 }
 
 interface TeamEligibilityResponse {
+  lock_phase?: "live" | "pending" | "locked";
   franchise: string;
   today: string;
   week_start: string;
@@ -115,35 +116,38 @@ export function mountTeamEligibilityPanel(
       return 0;
     }
 
+    const phase = data.lock_phase ?? "live";
+    const locked = phase !== "live";
     const eligible = players.filter(player => player.current_week_eligible).length;
     const mismatches = players.filter(player => player.current_week_eligible !== player.source_week_eligible).length;
 
     output.innerHTML = `
       <div class="eligibility-summary">
         <div><span>Roster</span><strong>${players.length}</strong></div>
-        <div><span>Eligible this week</span><strong>${eligible}</strong></div>
-        <div><span>Need attention</span><strong>${players.length - eligible}</strong></div>
-        <div><span>Source mismatches</span><strong>${mismatches}</strong></div>
+        <div><span>${locked ? "Eligible at lock" : "Eligible this week"}</span><strong>${phase === "pending" ? "—" : eligible}</strong></div>
+        <div><span>${locked ? "Not eligible / unknown" : "Need attention"}</span><strong>${phase === "pending" ? "—" : players.length - eligible}</strong></div>
+        ${locked ? "" : `<div><span>Source mismatches</span><strong>${mismatches}</strong></div>`}
       </div>
       <div class="prospect-table-scroll">
         <table class="prospect-table">
-          <thead><tr><th>Player</th><th>Division</th><th>Slot</th><th>Status</th><th>Points</th><th>Req.</th><th>Eligible Through</th><th>Salary</th></tr></thead>
+          <thead><tr><th>Player</th><th>Division</th><th>Slot</th><th>Status</th><th>${locked ? "Lock points" : "Points"}</th><th>Req.</th><th>${locked ? "Lock date" : "Eligible Through"}</th><th>Salary</th></tr></thead>
           <tbody>
             ${players.map(player => `
               <tr>
                 <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong></td>
                 <td>${escapeHtml(player.division ?? "—")}</td>
                 <td>${escapeHtml(player.slot ?? "—")}</td>
-                <td><span class="eligibility-status ${player.current_week_eligible ? "eligible" : "ineligible"}">${player.current_week_eligible ? "Eligible" : "Not eligible"}</span></td>
-                <td class="numeric">${player.current_scrim_points}</td>
+                <td><span class="eligibility-status ${player.current_week_eligible ? "eligible" : "ineligible"}">${player.current_week_eligible === null ? "Pending / unavailable" : (player.current_week_eligible ? "Eligible" : "Not eligible") + (locked ? " — Locked" : "")}</span></td>
+                <td class="numeric">${player.current_scrim_points ?? "—"}</td>
                 <td class="numeric">${player.requirement ?? "—"}</td>
-                <td>${escapeHtml(formatDate(player.eligible_through))}</td>
+                <td>${locked ? "Jan 4, 2027" : escapeHtml(formatDate(player.eligible_through))}</td>
                 <td class="numeric">${escapeHtml(salary(player.salary))}</td>
               </tr>`).join("")}
           </tbody>
         </table>
       </div>
-      ${mismatches > 0 ? `<div class="eligibility-note warning">${mismatches} player${mismatches === 1 ? "" : "s"} currently differ between Hagrid's weekly-latched calculation and Sprocket's Eligible Through field.</div>` : ""}
+      ${locked ? `<div class="eligibility-note">${phase === "pending" ? "Final eligibility snapshot pending after the deadline." : "Eligibility is frozen as of Jan 4 at noon Eastern."}</div>` : ""}
+      ${!locked && mismatches > 0 ? `<div class="eligibility-note warning">${mismatches} player${mismatches === 1 ? "" : "s"} currently differ between Hagrid's weekly-latched calculation and Sprocket's Eligible Through field.</div>` : ""}
     `;
     return players.length;
   };

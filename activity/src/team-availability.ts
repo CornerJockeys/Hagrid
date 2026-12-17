@@ -29,7 +29,8 @@ interface TeamPlayer {
   updatedAt: string | null;
   submissionSource: "player" | "staff" | null;
   enteredByDiscordId: string | null;
-  eligibleForWeek: boolean;
+  eligibleForWeek: boolean | null;
+  eligibilityLockPhase?: "live" | "pending" | "locked";
   slots: AvailabilitySlot[];
   joined_date: string | null;
   seasons_played: number | null;
@@ -368,7 +369,7 @@ export function mountTeamAvailabilityPanel(
       : player.submissionSource === "staff"
         ? `Captain+ entry ${formatTimestamp(player.updatedAt)}${player.linked ? "" : " · Discord unlinked"}`
         : `Player submission ${formatTimestamp(player.updatedAt)}`;
-    const eligibility = player.eligibleForWeek ? "Eligible this week" : "Ineligible this week";
+    const eligibility = player.eligibleForWeek === null ? "Lock status pending" : (player.eligibleForWeek ? "Eligible" : "Ineligible") + (player.eligibilityLockPhase === "locked" ? " — Locked" : " this week");
     const remove = data?.can_manage_availability && player.submitted
       ? `<div class="player-detail-actions"><button id="team-remove-player-availability" class="danger-button" type="button">Remove availability</button></div>`
       : "";
@@ -630,7 +631,7 @@ export function mountTeamAvailabilityPanel(
       : `<div class="prospect-meta"><span>Roster submissions</span><span>${submitted}/${data.players.length} submitted</span></div>
         <div class="prospect-table-scroll team-roster-scroll"><table class="prospect-table team-roster-table"><thead><tr><th>Player</th><th>Division</th><th>Slot</th><th>Status</th><th>Updated</th></tr></thead><tbody>
         ${data.players.map(player => `<tr class="prospect-row team-player-row" tabindex="0" data-player-id="${escapeHtml(player.sprocketPlayerId)}">
-          <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong><small>${player.eligibleForWeek ? "Eligible" : "Ineligible"}</small></td><td>${escapeHtml(player.division ?? "—")}</td><td>${escapeHtml(player.slot ?? "—")}</td>
+          <td class="prospect-name"><strong>${escapeHtml(player.name)}</strong><small>${player.eligibleForWeek === null ? "Lock status pending" : (player.eligibleForWeek ? "Eligible" : "Ineligible") + (player.eligibilityLockPhase === "locked" ? " — Locked" : "")}</small></td><td>${escapeHtml(player.division ?? "—")}</td><td>${escapeHtml(player.slot ?? "—")}</td>
           <td>${player.submitted
             ? player.submissionSource === "staff"
               ? '<span class="status-pill status-fa">Captain entry</span>'

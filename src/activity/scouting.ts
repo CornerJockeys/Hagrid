@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult, type LockState} from "../eligibility-lock";
 import {buildEligibilityDecay, easternCalendarDate, type EligibilityEvent} from "../eligibility-decay";
 import {getEligibilityEvents, getLeagueEligibilityRules, type LeagueEligibilityRule} from "../sprocket/eligibility-data";
 import type {Env} from "../types";
@@ -46,11 +47,16 @@ function eligibilityFields(
   eventsByPlayer: Map<string, EligibilityEvent[]>,
   rules: LeagueEligibilityRule[],
   today: string,
+  lock: LockState,
 ): {
   eligibility_points: number | null;
   eligibility_requirement: number | null;
   eligibility_eligible: boolean | null;
 } {
+  if (lock.phase !== "live") {
+    const frozen = lockResult(lock, player.sprocketPlayerId, player.league);
+    return {eligibility_points: frozen.points, eligibility_requirement: frozen.requirement, eligibility_eligible: frozen.eligible};
+  }
   const rule = rules.find(value =>
     value.leagueCode.trim().toLocaleUpperCase("en-US") === player.league.trim().toLocaleUpperCase("en-US"),
   ) ?? null;
@@ -117,16 +123,17 @@ export async function getActivityScouting(request: Request, env: Env): Promise<R
     limit: limitRaw === null ? 25 : Math.max(1, Math.min(50, Math.floor(limitRaw))),
   };
 
+  const lock = await getEligibilityLockState(env);
   const [result, eligibilityEvents, eligibilityRules] = await Promise.all([
     queryScouting(env, filters),
-    getEligibilityEvents(env).catch(error => {
+    lock.phase === "live" ? getEligibilityEvents(env).catch(error => {
       console.error("Scouting eligibility events unavailable.", error);
       return [] as EligibilityEvent[];
-    }),
-    getLeagueEligibilityRules(env).catch(error => {
+    }) : Promise.resolve([] as EligibilityEvent[]),
+    lock.phase === "live" ? getLeagueEligibilityRules(env).catch(error => {
       console.error("Scouting eligibility rules unavailable.", error);
       return [] as LeagueEligibilityRule[];
-    }),
+    }) : Promise.resolve([] as LeagueEligibilityRule[]),
   ]);
   const eventsByPlayer = groupEligibilityEvents(eligibilityEvents);
   const today = easternCalendarDate();
@@ -134,7 +141,7 @@ export async function getActivityScouting(request: Request, env: Env): Promise<R
     ...result,
     rows: result.rows.map(player => ({
       ...player,
-      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, today),
+      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, today, lock),
     })),
   });
 }
@@ -157,23 +164,24 @@ export async function getActivityScoutingPlayer(request: Request, env: Env): Pro
     return Response.json({error: "mode must be 2s, 3s, or combined."}, {status: 400});
   }
 
+  const lock = await getEligibilityLockState(env);
   const [player, eligibilityEvents, eligibilityRules] = await Promise.all([
     getScoutingPlayer(env, sprocketPlayerId, modeRaw as ScoutingViewMode),
-    getEligibilityEvents(env, sprocketPlayerId).catch(error => {
+    lock.phase === "live" ? getEligibilityEvents(env, sprocketPlayerId).catch(error => {
       console.error("Scouting player eligibility events unavailable.", error);
       return [] as EligibilityEvent[];
-    }),
-    getLeagueEligibilityRules(env).catch(error => {
+    }) : Promise.resolve([] as EligibilityEvent[]),
+    lock.phase === "live" ? getLeagueEligibilityRules(env).catch(error => {
       console.error("Scouting player eligibility rules unavailable.", error);
       return [] as LeagueEligibilityRule[];
-    }),
+    }) : Promise.resolve([] as LeagueEligibilityRule[]),
   ]);
   if (!player) return Response.json({error: "That prospect was not found in the current board."}, {status: 404});
   const eventsByPlayer = groupEligibilityEvents(eligibilityEvents);
   return Response.json({
     player: {
       ...player,
-      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, easternCalendarDate()),
+      ...eligibilityFields(player, eventsByPlayer, eligibilityRules, easternCalendarDate(), lock),
     },
   });
 }
