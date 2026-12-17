@@ -42,6 +42,7 @@ test("lock capture cannot silently freeze stale or imprecise input", () => {
   assert.throws(() => buildLockSnapshot(ledger.slice(0, 4), requirements, captureTime), /not advanced/);
   assert.throws(() => buildLockSnapshot([...ledger, {playerId:"3", createdDate:"2027-01-04", points: 40}], requirements, captureTime), /timestamp/);
   assert.throws(() => buildLockSnapshot(ledger, {FL:30}, captureTime), /requirements/);
+  assert.throws(() => buildLockSnapshot(ledger.slice(2), requirements, captureTime), /active window/);
   assert.throws(() => buildLockSnapshot(ledger, requirements, new Date("2027-01-11T05:00:00Z")), /window/);
 });
 

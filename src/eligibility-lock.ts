@@ -92,6 +92,7 @@ export function buildLockSnapshot(events: EligibilityEvent[], requirements: Reco
   if (events.some(event => event.createdDate === LOCK_DATE && !event.createdAt)) {
     throw new Error("Eligibility ledger has lock-day events without an exact timestamp.");
   }
+  if (!events.some(event => event.createdDate <= ACTIVE_FROM)) throw new Error("Eligibility ledger does not cover the start of the lock-day active window.");
   const latestEventAt = events.reduce((max, event) => event.createdAt && event.createdAt > max ? event.createdAt : max, "");
   if (latestEventAt <= S20_ELIGIBILITY_LOCK_AT) throw new Error("Eligibility ledger has not advanced past the deadline.");
   return {capturedAt: now.toISOString(), latestEventAt, points: lockPoints(events), requirements};

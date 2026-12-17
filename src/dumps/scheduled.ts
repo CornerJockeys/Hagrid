@@ -1,6 +1,6 @@
 import {getConfiguredGuilds} from "../db";
 import {sendDiscordThreadMessage} from "../discord";
-import {CURRENT_MLE_SEASON, S20_ELIGIBILITY_SALARY_LOCK_DATE, s20WeeklyReportKinds} from "../season-policy";
+import {CURRENT_MLE_SEASON, S20_ELIGIBILITY_SALARY_LOCK_DATE, S20_FINAL_REGULAR_SEASON_CHECK_DATE, s20WeeklyReportKinds} from "../season-policy";
 import {s20MatchWeekForNewWeekDate} from "../schedule/s20";
 import type {Env, ScheduledEventLike} from "../types";
 import {easternDate, easternHour, easternMinute} from "../reminders/logic";
@@ -43,7 +43,7 @@ export async function runScheduledDumps(env: Env, event: ScheduledEventLike): Pr
   const date = easternDate(now);
   if (easternHour(now) !== 13 || easternMinute(now) !== 30) return;
 
-  if (date >= S20_ELIGIBILITY_SALARY_LOCK_DATE && date < "2027-01-11") {
+  if (date >= S20_ELIGIBILITY_SALARY_LOCK_DATE && date <= S20_FINAL_REGULAR_SEASON_CHECK_DATE) {
     try {
       const state = await getEligibilityLockState(env, now);
       if (state.phase === "locked") {
