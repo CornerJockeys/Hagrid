@@ -1,6 +1,7 @@
 export interface EligibilityEvent {
   playerId: string;
   createdDate: string;
+  createdAt?: string | null;
   points: number;
 }
 

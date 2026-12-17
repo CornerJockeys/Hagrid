@@ -1,3 +1,4 @@
+import {eligibilityLockPassed} from "../eligibility-lock";
 import {getCachedGuildConfig} from "../config-cache";
 import {discordDeferred, discordMessage, editOriginalInteraction, sendDiscordChannelMessage, sendDiscordThreadMessage} from "../discord";
 import {hasReportAccessRole} from "../discord-roles";
@@ -8,7 +9,7 @@ import {currentLeagueWeekStart} from "../eligibility";
 import {s20MatchWeekForNewWeekDate} from "../schedule/s20";
 import type {DiscordCommandOption, DiscordInteraction, Env, ExecutionContextLike} from "../types";
 
-const REPORT_KINDS = new Set<ReportKind>(["eligibility", "salary", "usage", "playoff-usage"]);
+const REPORT_KINDS = new Set<ReportKind>(["eligibility", "eligibility-lock", "salary", "usage", "playoff-usage"]);
 
 function subcommand(interaction: DiscordInteraction): DiscordCommandOption | null {
   return interaction.data?.options?.find(option => option.type === 1) ?? null;
@@ -27,7 +28,8 @@ async function postReport(
   division: ReportDivision | null,
 ): Promise<void> {
   const week = s20MatchWeekForNewWeekDate(currentLeagueWeekStart());
-  if (!week) {
+  const lockReport = kind === "eligibility-lock" || (kind === "eligibility" && eligibilityLockPassed());
+  if (!week && !lockReport) {
     try {
       await editOriginalInteraction(
         interaction,
@@ -59,6 +61,10 @@ async function postReport(
       }
     }
 
+    if (lockReport) {
+      await editOriginalInteraction(interaction, division ? `✅ Posted the **${division} Eligibility Lock** report in this channel.` : `✅ Posted the full **Eligibility Lock** report to <#${threadId}>.`);
+      return;
+    }
     await editOriginalInteraction(
       interaction,
       division
@@ -71,7 +77,7 @@ async function postReport(
     try {
       await editOriginalInteraction(
         interaction,
-        `❌ Hagrid could not build the **${kind}** report for Match Week ${week}.\n\nError: \`${detail.slice(0, 1200)}\``,
+        `❌ Hagrid could not build the **${kind}** report${lockReport ? "" : " for Match Week " + week}.\n\nError: \`${detail.slice(0, 1200)}\``,
       );
     } catch (responseError) {
       console.error("Failed to report manual report error to Discord", responseError);
@@ -94,7 +100,7 @@ export async function handleReportCommand(
   const selected = subcommand(interaction);
   const kind = selected?.name as ReportKind | undefined;
   if (!kind || !REPORT_KINDS.has(kind)) {
-    return discordMessage("Choose Eligibility, Salary, Usage, or Playoff Usage.");
+    return discordMessage("Choose Eligibility, Eligibility Lock, Salary, Usage, or Playoff Usage.");
   }
   const selectedDivision = division(selected);
 

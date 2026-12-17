@@ -1,3 +1,4 @@
+import {eligibilityLockPassed} from "../eligibility-lock";
 import {getCachedGuildConfig} from "../config-cache";
 import {captainDivisions, hasAgmPlusRole, hasAnyStaffRole, hasCaptainRole} from "../discord-roles";
 import {discordMessage, discordUpdateMessage, sendDiscordChannelMessage} from "../discord";
@@ -96,9 +97,11 @@ function scopeComponents(creatorId: string): unknown[] {
       min_values: 1,
       max_values: 1,
       options: [
-        {label: "Player", value: "player", description: "Choose one player, a date, and reminder frequency"},
-        {label: "Division", value: "division", description: "Post an eligibility reminder for one division"},
-        {label: "Team", value: "team", description: "Post an eligibility reminder for all divisions"},
+        ...(eligibilityLockPassed() ? [] : [
+          {label: "Player", value: "player", description: "Choose one player, a date, and reminder frequency"},
+          {label: "Division", value: "division", description: "Post an eligibility reminder for one division"},
+          {label: "Team", value: "team", description: "Post an eligibility reminder for all divisions"},
+        ]),
         {label: "Usage Division", value: "usage-division", description: "Post low-usage alerts for one division"},
         {label: "Usage Team", value: "usage-team", description: "Post low-usage alerts for all divisions"},
       ],
@@ -627,6 +630,7 @@ export async function handleRemindComponent(
 
   if (parts[1] === "scope") {
     const scope = selectedValue(interaction) as ReminderScope | null;
+    if (eligibilityLockPassed() && scope !== "usage-team" && scope !== "usage-division") return discordMessage("Season 20 scrim eligibility is locked; eligibility reminders are closed.");
     if (scope === "player" || scope === "division" || scope === "usage-division") {
       return discordUpdateMessage(
         scope === "player"
@@ -656,6 +660,7 @@ export async function handleRemindComponent(
 
   if (parts[1] === "division") {
     const scope = parts[3] as "player" | "division" | "usage-division";
+    if (eligibilityLockPassed() && scope !== "usage-division") return discordMessage("Season 20 scrim eligibility is locked.");
     const division = selectedValue(interaction)?.toLocaleUpperCase("en-US") as TeamDivision | undefined;
     const allowedDivisions = availableDivisionsForReminder(interaction);
     if (
@@ -711,6 +716,7 @@ export async function handleRemindComponent(
   }
 
   if (parts[1] === "cadence") {
+    if (eligibilityLockPassed()) return discordMessage("Season 20 scrim eligibility is locked.");
     const division = parts[3] as TeamDivision;
     const playerId = decode(parts[4] ?? "");
     const dueDate = parts[5] ?? "";
@@ -780,6 +786,7 @@ export async function handleRemindModal(
     return discordMessage("You no longer have permission to create reminders.");
   }
 
+  if (eligibilityLockPassed()) return discordMessage("Season 20 scrim eligibility is locked.");
   const rawDate = modalInput(interaction, "before");
   const dueDate = rawDate ? parseReminderDate(rawDate) : null;
   if (!dueDate) {
@@ -789,6 +796,7 @@ export async function handleRemindModal(
     return discordMessage("The reminder date cannot be in the past. Run `/remind` again.");
   }
 
+  if (dueDate > S20_ELIGIBILITY_SALARY_LOCK_DATE) return discordMessage("Eligibility reminders cannot target dates after Jan 4, 2027.");
   if (scope === "division") {
     const division = context as TeamDivision;
     if (!DIVISIONS.includes(division) || !availableDivisionsForReminder(interaction).includes(division)) {

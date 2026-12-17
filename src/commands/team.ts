@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult, lockedStatus, type LockState} from "../eligibility-lock";
 import {discordAutocomplete, discordDeferred, discordMessage, editOriginalInteraction} from "../discord";
 import {currentLeagueWeekStart, isEligibleForWeek} from "../eligibility";
 import {buildEligibilityDecay, easternCalendarDate} from "../eligibility-decay";
@@ -94,15 +95,17 @@ function playerLine(
   includeScrims = false,
   nextWeek: NextWeekProjection | null = null,
   flFiveSlotActive = false,
+  lock: LockState = {phase: "live", snapshot: null},
 ): string {
   const eligible = isEligibleForWeek(player.eligible_through, weekStart);
+  const frozen = lock.phase !== "live" ? lockResult(lock, player.sprocket_player_id, teamDivision(player.skill_group)) : null;
   const usage = usageAvailable ? usageForPlayer(player, usages) : null;
   const parts = [
     `\`${slotLabel(player.slot)}\``,
     `Salary ${formatSalary(player.salary)}`,
     `**${player.name}**`,
-    eligible ? "✅ Eligible" : "❌ Not eligible",
-    `SP ${player.current_scrim_points}`,
+    frozen ? lockedStatus(frozen) : eligible ? "✅ Eligible" : "❌ Not eligible",
+    frozen ? `Lock SP ${frozen.points ?? "—"}/${frozen.requirement ?? "—"}` : `SP ${player.current_scrim_points}`,
     ...(nextWeek
       ? [nextWeek.eligible
           ? `Next wk ✅ ${nextWeek.points}/${nextWeek.requirement}`
@@ -133,6 +136,7 @@ function teamContent(
   scrimStats: Map<string, LeagueScrimStatRow[]> = new Map(),
   includeScrims = false,
   nextWeek: Map<string, NextWeekProjection> = new Map(),
+  lock: LockState = {phase: "live", snapshot: null},
 ): string {
   const weekStart = currentLeagueWeekStart();
   const competitive = players
@@ -182,11 +186,12 @@ function teamContent(
         includeScrims,
         nextWeek.get(player.sprocket_player_id) ?? null,
         extendedFl,
+        lock,
       ));
     }
   }
 
-  lines.push("", `Eligibility is evaluated for the week beginning ${weekStart}; Next wk is the current point-decay projection for the following Monday.`);
+  lines.push("", lock.phase !== "live" ? "S20 eligibility locked January 4 at noon ET." : `Eligibility is evaluated for the week beginning ${weekStart}; Next wk is the current point-decay projection for the following Monday.`);
   lines.push(
     usageAvailable
       ? `Usage is S${CURRENT_MLE_SEASON} slot usage shown as 2s/3s/total.`
@@ -270,9 +275,10 @@ async function fetchAndRespond(
       }
     }
 
+    const lock = await getEligibilityLockState(env);
     const [eligibilityEvents, eligibilityRules] = await Promise.all([
-      getEligibilityEvents(env),
-      getLeagueEligibilityRules(env),
+      lock.phase === "live" ? getEligibilityEvents(env) : Promise.resolve([]),
+      lock.phase === "live" ? getLeagueEligibilityRules(env) : Promise.resolve([]),
     ]);
 
     const eventsByPlayer = new Map<string, typeof eligibilityEvents>();
@@ -285,7 +291,7 @@ async function fetchAndRespond(
     const nextWeek = new Map<string, NextWeekProjection>();
     const today = easternCalendarDate();
     const currentWeek = currentLeagueWeekStart();
-    for (const player of players) {
+    for (const player of lock.phase === "live" ? players : []) {
       const playerDivision = teamDivision(player.skill_group);
       if (!playerDivision) continue;
       const rule = eligibilityRules.find(value =>
@@ -319,6 +325,7 @@ async function fetchAndRespond(
       scrimStats,
       includeScrims,
       nextWeek,
+      lock,
     );
     await editOriginalInteraction(interaction, content.slice(0, 1950));
   } catch (error) {

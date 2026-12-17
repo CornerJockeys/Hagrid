@@ -14,6 +14,7 @@ import {handleSyncCommand} from "./commands/sync";
 import {handleTeamAutocomplete, handleTeamCommand} from "./commands/team";
 import {handleTestCommand, handleTestComponent} from "./commands/test";
 import {discordMessage, discordPong, verifyDiscordRequest} from "./discord";
+import {runScheduledEligibilityLock} from "./eligibility-lock";
 import {runScheduledLeagueRefresh} from "./league/refresh";
 import {
   rulebookWatchPublicStatus,
@@ -175,6 +176,7 @@ export default {
       runScheduledDumps(env, event),
       runScheduledScoutingRefresh(env, event),
       runScheduledLeagueRefresh(env, event),
+      runScheduledEligibilityLock(env, event),
       runScheduledReminders(env, event),
       runScheduledRulebookWatch(env, event),
       runScheduledAutoRole(env, event),

@@ -1,3 +1,5 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
+import {teamDivision} from "../league/view";
 import {getCachedGuildConfig} from "../config-cache";
 import {CURRENT_MLE_SEASON} from "../season-policy";
 import {getFranchisePlayers, type FranchisePlayer} from "../sprocket/players";
@@ -48,6 +50,7 @@ function stringValue(value: string | number | null | undefined): string | null {
 function buildChanges(
   previousPlayers: CurrentPlayerRow[],
   nextPlayers: FranchisePlayer[],
+  trackEligibility = true,
 ): PlayerChange[] {
   const previous = new Map(previousPlayers.map(player => [player.sprocket_player_id, player]));
   const next = new Map(nextPlayers.map(player => [player.sprocketPlayerId, player]));
@@ -96,7 +99,7 @@ function buildChanges(
       });
     }
 
-    if ((old.eligible_through ?? null) !== (player.eligibleThrough ?? null)) {
+    if (trackEligibility && (old.eligible_through ?? null) !== (player.eligibleThrough ?? null)) {
       changes.push({
         playerId: player.sprocketPlayerId,
         playerName: player.name,
@@ -106,7 +109,7 @@ function buildChanges(
       });
     }
 
-    if (old.current_scrim_points !== player.currentScrimPoints) {
+    if (trackEligibility && old.current_scrim_points !== player.currentScrimPoints) {
       changes.push({
         playerId: player.sprocketPlayerId,
         playerName: player.name,
@@ -321,7 +324,17 @@ export async function runFranchiseSync(
       );
     }
 
-    const changes = buildChanges(previousPlayers, players);
+    const lock = await getEligibilityLockState(env);
+    if (lock.phase !== "live") {
+      const previousById = new Map(previousPlayers.map(player => [player.sprocket_player_id, player]));
+      for (const player of players) {
+        const previous = previousById.get(player.sprocketPlayerId);
+        const locked = lockResult(lock, player.sprocketPlayerId, teamDivision(player.skillGroup));
+        player.currentScrimPoints = locked.points ?? previous?.current_scrim_points ?? 0;
+        player.eligibleThrough = null;
+      }
+    }
+    const changes = buildChanges(previousPlayers, players, lock.phase === "live");
     await promote(env, guildId, runId, previousPlayers, players, usages, changes);
 
     return {

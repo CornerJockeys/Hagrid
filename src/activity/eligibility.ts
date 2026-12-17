@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
 import {getCachedGuildConfig} from "../config-cache";
 import {
   buildEligibilityDecay,
@@ -113,6 +114,25 @@ export async function getActivityEligibility(request: Request, env: Env): Promis
   const metadata = metadataMap.get(player.sprocketPlayerId) ?? null;
 
   const division = divisionCode(player.skillGroup);
+  const lock = await getEligibilityLockState(env);
+  if (lock.phase !== "live") {
+    const result = lockResult(lock, player.sprocketPlayerId, division);
+    return Response.json({
+      player: {...playerSummary(player, metadata), current_scrim_points: result.points, eligible_through: null, source_as_of: lock.snapshot?.capturedAt ?? null},
+      lock_phase: lock.phase,
+      requirement: result.requirement,
+      today: easternCalendarDate(),
+      week_start: currentLeagueWeekStart(),
+      current_week_eligible: result.eligible,
+      source_week_eligible: result.eligible,
+      calculated_current_points: result.points,
+      event_count: 0, decay: [], detail_error: null,
+      selectable_players: visibleCompetitive.map(value => ({
+        sprocket_player_id: value.player.sprocketPlayerId, name: value.player.name,
+        division: value.roster.division, slot: value.player.slot,
+      })),
+    });
+  }
   const today = easternCalendarDate();
   const weekStart = currentLeagueWeekStart();
   const sourceWeekEligible = isEligibleForWeek(player.eligibleThrough, weekStart);
@@ -147,6 +167,7 @@ export async function getActivityEligibility(request: Request, env: Env): Promis
   }
 
   return Response.json({
+    lock_phase: "live",
     player: playerSummary(player, metadata),
     requirement,
     today,

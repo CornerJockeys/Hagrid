@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
 import {getFranchises, type SprocketFranchise} from "../sprocket/franchises";
 import {getRocketLeaguePlayers, type FranchisePlayer} from "../sprocket/players";
 import {getRoleUsagesForSeason, type RoleUsage} from "../sprocket/role-usages";
@@ -218,6 +219,18 @@ export async function refreshLeagueSnapshot(env: Env, reason = "manual"): Promis
   if (teams.length === 0) throw new Error("The Sprocket teams dataset returned no franchises.");
   if (players.length === 0) throw new Error("The Sprocket players dataset returned no Rocket League players.");
 
+  const lock = await getEligibilityLockState(env);
+  if (lock.phase !== "live") {
+    const previousById = new Map(previousPlayers.map(player => [player.sprocket_player_id, player]));
+    for (const player of players) {
+      const previous = previousById.get(player.sprocketPlayerId);
+      const locked = lockResult(lock, player.sprocketPlayerId, teamDivision(player.skillGroup));
+      // During the final-publication window preserve the previous values;
+      // after it use the lock points. Do not generate an expiring future date.
+      player.currentScrimPoints = locked.points ?? previous?.current_scrim_points ?? 0;
+      player.eligibleThrough = null;
+    }
+  }
   const scrimStats = canonicalLeagueScrimStats(players, rawScrimStats);
   const sourceHash = await sha256(normalizeHashInput(teams, players, usages, scrimStats));
   const sourceAsOf = latestSourceAsOf(players, usages, checkedAt);

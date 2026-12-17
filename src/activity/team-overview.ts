@@ -1,3 +1,4 @@
+import {getEligibilityLockState, lockResult} from "../eligibility-lock";
 import {divisionCode} from "../availability/team";
 import {getCachedGuildConfig} from "../config-cache";
 import {buildEligibilityDecay, easternCalendarDate} from "../eligibility-decay";
@@ -81,6 +82,7 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
   const usageActive = today >= S20_USAGE_REPORT_START_DATE;
   const remainingMatchWeeks = remainingFranchiseMatchWeeks(config.franchise_name, today);
 
+  const lock = await getEligibilityLockState(env);
   const [players, submissionResult, staffSubmissionResult, eligibilityRules, eligibilityEvents, usages, matchGames, ncpRoundKeys] = await Promise.all([
     getCurrentCompetitiveFranchiseRoster(env, auth.guildId),
     env.DB.prepare(
@@ -93,14 +95,14 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
        FROM availability_staff_entries
        WHERE guild_id = ? AND week_start = ?`,
     ).bind(auth.guildId, weekStart).all<StaffSubmissionRow>(),
-    getLeagueEligibilityRules(env).catch(error => {
+    lock.phase === "live" ? getLeagueEligibilityRules(env).catch(error => {
       console.error("Team Overview eligibility rules unavailable.", error);
       return [];
-    }),
-    getEligibilityEvents(env).catch(error => {
+    }) : Promise.resolve([]),
+    lock.phase === "live" ? getEligibilityEvents(env).catch(error => {
       console.error("Team Overview eligibility events unavailable.", error);
       return [];
-    }),
+    }) : Promise.resolve([]),
     usageActive
       ? currentUsage(env, config.franchise_name).catch(error => {
           console.error("Team Overview usage unavailable.", error);
@@ -132,19 +134,20 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       value.leagueCode.trim().toLocaleUpperCase("en-US") === division,
     ) ?? null;
     const eligibilityPlayers = roster.map(player => {
+      const locked = lock.phase !== "live" ? lockResult(lock, player.sprocketPlayerId, division) : null;
       const events = eligibilityEvents.filter(event => event.playerId === player.sprocketPlayerId);
       const decay = eligibilityRule
         ? buildEligibilityDecay(events, eligibilityRule.requirement, eligibilityToday)
         : [];
       const todayPoint = decay.find(point => point.isToday) ?? null;
-      const eligible = todayPoint?.eligible ??
+      const eligible = locked ? locked.eligible : todayPoint?.eligible ??
         isEligibleForWeek(player.eligibleThrough, eligibilityWeekStart);
       return {
         sprocket_player_id: player.sprocketPlayerId,
         name: player.name,
         slot: player.slot ? player.slot.replace(/^PLAYER/i, "") : "—",
-        points: todayPoint?.points ?? player.currentScrimPoints,
-        requirement: eligibilityRule?.requirement ?? null,
+        points: locked ? locked.points : todayPoint?.points ?? player.currentScrimPoints,
+        requirement: locked ? locked.requirement : eligibilityRule?.requirement ?? null,
         eligible,
       };
     });
@@ -203,6 +206,8 @@ export async function getTeamOverview(request: Request, env: Env): Promise<Respo
       roster_count: roster.length,
       roster_limit: policy.rosterSlots,
       eligibility: {
+        lock_phase: lock.phase,
+        unknown: eligibilityPlayers.filter(player => player.eligible === null).length,
         eligible: eligibleCount,
         attention: Math.max(0, roster.length - eligibleCount),
         players: eligibilityPlayers,
