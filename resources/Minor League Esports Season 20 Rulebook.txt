@@ -246,8 +246,9 @@ Rank Outs
 12. Rank outs will be processed on Mondays of each week, whenever roster lock is not in effect.
 
 
-13. Automated Rank outs will stop after rank outs of Match Week 10.
-   1. League Operations reserves the right to rank out any player, at any time, to uphold competitive integrity. This includes during roster lock periods and the postseason.
+13. Automated Rank outs will stop after rank outs of Week 10 of the season, Monday of Match Week 8.
+   1. They will resume on Championship Monday, March 8th, 2027.
+   2. League Operations reserves the right to rank out any player, at any time, to uphold competitive integrity. This includes during roster lock periods and the postseason.
 Manual Rank Ups
 14. Players may elect to rank up on their own. To do so, players must request a manual rank up from League Operations through the Staff Mailbox. Players must satisfy the following to qualify for a manual rank up.
    1. Players must be at the top possible salary within their league.
@@ -332,9 +333,10 @@ Rosters
 
 
 10. For AL/CL/ML over the course of a regular season, each slot on each team’s Active Roster may participate in up to a certain amount of series per game mode, and overall.
-   1. Each slot may play in up to 6 series in the doubles game mode.
-   2. Each slot may play in up to 8 series in the standard game mode.
-   3. Each slot may play in up to 12 series between both game modes combined.
+   1. For FL/PL if a team elects to move to a 5-player roster from a 4-player roster during Season 20 they will use these usages the remainder of the season regardless of how many players remain actively rostered on the team.
+   2. Each slot may play in up to 6 series in the doubles game mode.
+   3. Each slot may play in up to 8 series in the standard game mode.
+   4. Each slot may play in up to 12 series between both game modes combined.
 
 
 11. For FL/PL over the course of a regular season, each slot on each team’s Active Roster may participate in up to a certain amount of series per game mode, and overall.
